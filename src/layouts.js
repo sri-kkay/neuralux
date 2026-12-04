@@ -253,7 +253,7 @@ function brain(ctx) {
     anchors.push({ text: `${fmtMonth(ctx.newest)} · newest`, tick: true, side: -1, pos: [0, SPINE_TOP - 0.35, spineZ(SPINE_TOP - 0.35)] });
     anchors.push({ text: `${fmtMonth(ctx.oldest)} · oldest`, tick: true, side: 1, pos: [0, SPINE_BOT + 0.3, spineZ(SPINE_BOT + 0.3)] });
   }
-  return { pos, anchors, camera: { target: [0, 0.45, 0], dist: 14.2, polar: 1.5 }, linkAlpha: 0.05, labelCenter: BRAIN_C };
+  return { pos, anchors, camera: { target: [0, 0.45, 0], dist: 14.2, polar: 1.5 }, linkAlpha: 0.03, labelCenter: BRAIN_C };
 }
 
 function clusters(ctx) {
@@ -274,7 +274,7 @@ function clusters(ctx) {
   writePuffs(ctx, pos, np);
   const anchors = groups.map((g, k) => ({ text: g.key, group: g.key, pos: [cents[k][0], cents[k][1] + radii[k] * (1 + spread * 0.8) + 0.15, cents[k][2]] }));
   const R = bounds(np, N);
-  return { pos, anchors, camera: { target: [0, 0, 0], dist: Math.max(8, R * 3.1 + 2), polar: 1.4 }, linkAlpha: 0.12 };
+  return { pos, anchors, camera: { target: [0, 0, 0], dist: Math.max(8, R * 3.1 + 2), polar: 1.4 }, linkAlpha: 0.17 };
 }
 
 function timeline(ctx) {
@@ -299,7 +299,7 @@ function timeline(ctx) {
     lastRank = m.rank;
     anchors.push({ text: fmtMonth(m.t), tick: true, pos: [-Wd + 2 * Wd * m.rank, yb, 0] });
   }
-  return { pos, anchors, camera: { target: [-0.9, 0, 0], dist: Wd * 2.75 + 1.5, polar: 1.52, azimuth: 0 }, linkAlpha: 0.1, faceCamera: true };
+  return { pos, anchors, camera: { target: [-0.9, 0, 0], dist: Wd * 2.75 + 1.5, polar: 1.52, azimuth: 0 }, linkAlpha: 0.15, faceCamera: true };
 }
 
 function blocks(ctx) {
@@ -366,7 +366,7 @@ function blocks(ctx) {
   const anchors = cards.map((c) => ({ text: c.g.key, group: c.g.key, align: 'start', pos: place(c, -c.w / 2 + 0.05, c.h / 2 + 0.16, 0) }));
   let R = 0;
   for (const c of cards) R = Math.max(R, Math.hypot(c.x, c.y) + Math.max(c.w, c.h) / 2);
-  return { pos, anchors, camera: { target: [0, 0, 0], dist: R * 2.9 + 2, polar: 1.5, azimuth: 0.0 }, linkAlpha: 0.06, faceCamera: true };
+  return { pos, anchors, camera: { target: [0, 0, 0], dist: R * 2.9 + 2, polar: 1.5, azimuth: 0.0 }, linkAlpha: 0.15, faceCamera: true };
 }
 
 function orbs(ctx) {
@@ -399,7 +399,7 @@ function orbs(ctx) {
   });
   writeBody(ctx, pos, true);
   const anchors = groups.map((g, k) => ({ text: g.key, group: g.key, pos: [cents[k][0], cents[k][1] + radii[k] + 0.2, cents[k][2]] }));
-  return { pos, anchors, camera: { target: [0, 0, 0], dist: Math.max(7.5, bounds(np, N) * 2.95 + 2.4), polar: 1.4, azimuth: 0 }, linkAlpha: 0.1, faceCamera: true };
+  return { pos, anchors, camera: { target: [0, 0, 0], dist: Math.max(7.5, bounds(np, N) * 2.95 + 2.4), polar: 1.4, azimuth: 0 }, linkAlpha: 0.15, faceCamera: true };
 }
 
 function year(ctx) {
@@ -436,7 +436,7 @@ function year(ctx) {
   writePuffs(ctx, pos, np, (d) => Math.min(0.32, 0.11 + 0.03 * Math.sqrt(d)));
   const anchors = months.map((m, k) => ({ text: fmtMonth(m.t), count: m.notes.length, pos: [m.c[0] - rad[k] * 0.9, m.c[1] + rad[k] + 0.25, 0], align: 'start' }));
   const W = cols * cell, Hh = rowsN * cell;
-  return { pos, anchors, camera: { target: [0, 0, 0], dist: Math.max(W, Hh * 1.4) * 1.25 + 2, polar: 1.5, azimuth: 0 }, linkAlpha: 0.42, faceCamera: true };
+  return { pos, anchors, camera: { target: [0, 0, 0], dist: Math.max(W, Hh * 1.4) * 1.25 + 2, polar: 1.5, azimuth: 0 }, linkAlpha: 0.3, faceCamera: true };
 }
 
 function radial(ctx) {
@@ -465,7 +465,7 @@ function radial(ctx) {
   });
   const pos = new Float32Array(ctx.P * 3);
   writePuffs(ctx, pos, np, (d) => Math.min(0.3, 0.1 + 0.03 * Math.sqrt(d)));
-  return { pos, anchors, camera: { target: [0, 0, 0], dist: R1 * 3.4 + 2, polar: 1.5, azimuth: 0 }, linkAlpha: 0.28, faceCamera: true };
+  return { pos, anchors, camera: { target: [0, 0, 0], dist: R1 * 3.4 + 2, polar: 1.5, azimuth: 0 }, linkAlpha: 0.2, faceCamera: true };
 }
 
 function galaxy(ctx) {
@@ -486,7 +486,7 @@ function galaxy(ctx) {
   writePuffs(ctx, pos, np, (d) => Math.min(0.34, 0.12 + 0.032 * Math.sqrt(d)));
   const first = order[0];
   const anchors = first === undefined ? [] : [{ text: 'first note', tick: true, pos: [np[first * 3], np[first * 3 + 1] + 0.25, np[first * 3 + 2]] }];
-  return { pos, anchors, camera: { target: [0, 0, 0], dist: 13.5 * S, polar: 0.95 }, linkAlpha: 0.38 };
+  return { pos, anchors, camera: { target: [0, 0, 0], dist: 13.5 * S, polar: 0.95 }, linkAlpha: 0.27 };
 }
 
 const FNS = { brain, clusters, timeline, blocks, orbs, year, radial, galaxy };

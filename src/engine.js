@@ -108,7 +108,7 @@ void main(){
   vec3 p = mix(posA, posB, e) + flyOff(seed2.y, e);
   vec4 s1 = noteState(ends.x), s2 = noteState(ends.y);
   float hl = min(s1.r, s2.r) * uFocus;
-  vAlpha = (uLinkAlpha * 1.5 * mix(1.0, 0.25, uFocus) + hl * 1.6) * s1.g * s2.g * uBright;
+  vAlpha = (uLinkAlpha * 1.5 * mix(1.0, 0.7, uFocus) + hl * 2.6) * s1.g * s2.g * uBright;
   vColor = mix(colA, colB, uColorMix);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`;
@@ -130,7 +130,7 @@ void main(){
   vec3 p = mix(p1, p2, u);
   vec4 s1 = noteState(ends.x), s2 = noteState(ends.y);
   float hl = min(s1.r, s2.r) * uFocus;
-  float a = (uLinkAlpha * 2.2 * mix(1.0, 0.2, uFocus) + hl * 1.4) * sin(u * 3.14159) * s1.g * s2.g;
+  float a = (uLinkAlpha * 2.2 * mix(1.0, 0.35, uFocus) + hl * 2.2) * sin(u * 3.14159) * s1.g * s2.g;
   vColor = mix(c1, c2, u); vAlpha = a * uBright;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
@@ -842,7 +842,7 @@ export class BrainEngine {
     u.uDust.value = 1 + 0.9 * (1 - this.bodyVis());
     u.uNotesVis.value = this.notesShow;
     const la = (this.A.lay?.linkAlpha ?? 0) + ((this.Bl.lay?.linkAlpha ?? 0) - (this.A.lay?.linkAlpha ?? 0)) * ease(u.uMix.value);
-    const dens = Math.min(1, 2.4 / Math.max(1, this.d.stats.avg));
+    const dens = Math.min(1, Math.sqrt(3.5 / Math.max(1, this.d.stats.avg)));
     this.linkShow = want(this.linkShow ?? 0, Math.min(0.85, la * (s.allLinks ? 3 : dens)), 3);
     u.uLinkAlpha.value = this.linkShow * (this.A.lay ? 1 : ease(u.uMix.value));
 
