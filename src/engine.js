@@ -728,10 +728,18 @@ export class BrainEngine {
     // doesn't keep zooming in.
     const home = (this.shownLayout() || this.getLayout(this.s.form)).camera;
     const tg = new THREE.Vector3(...home.target).lerp(new THREE.Vector3(p[0], p[1], p[2]), 0.55);
+    // Swaying forms return to their fixed home angle, so the sway never drifts.
+    let phi = sph.phi, theta = sph.theta;
+    if (this.faceCamera && home.azimuth !== undefined) {
+      phi = home.polar ?? 1.45;
+      theta = home.azimuth;
+      while (theta - sph.theta > Math.PI) theta -= Math.PI * 2;
+      while (theta - sph.theta < -Math.PI) theta += Math.PI * 2;
+    }
     this.camAnim = {
       t0: this.t, dur: 1.3,
       from: { target: this.controls.target.clone(), r: sph.radius, phi: sph.phi, theta: sph.theta },
-      to: { target: tg, r: Math.max(4.5, home.dist * this.fit() * 0.78), phi: sph.phi, theta: sph.theta },
+      to: { target: tg, r: Math.max(4.5, home.dist * this.fit() * 0.78), phi, theta },
     };
   }
 
