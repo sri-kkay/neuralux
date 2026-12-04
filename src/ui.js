@@ -22,6 +22,10 @@ const I = {
   play: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><path d="M7 5h3v14H7zM14 5h3v14h-3z" fill="currentColor"/></svg>',
   chevron: '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
+  eye: '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24"><path d="M10.7 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.2 3.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg>',
+  open: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  back: '<svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>',
 };
 
 const h = (tag, attrs = {}, ...kids) => {
@@ -38,7 +42,8 @@ const h = (tag, attrs = {}, ...kids) => {
 const fmtDate = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
 export class BrainUI {
-  // host: { open(note, newLeaf), save(settings), saveImage(dataUrl) }
+  // host: { open(note, newLeaf), save(settings), saveImage(dataUrl),
+  //         render(note, el) -> cleanup fn, resolve(linktext, fromPath) -> path, focus(on?) -> bool }
   constructor(container, settings, host) {
     this.s = Object.assign({}, DEFAULTS, settings || {});
     this.host = host;
@@ -46,14 +51,18 @@ export class BrainUI {
     container.appendChild(this.root);
     this.engine = new BrainEngine(this.root, this.s, {
       onHover: (i, x, y) => this.tooltip(i, x, y),
-      onOpen: (i, e) => this.host.open?.(this.d.notes[i], e?.metaKey || e?.ctrlKey),
+      onOpen: (i, e) => (e?.metaKey || e?.ctrlKey ? this.host.open?.(this.d.notes[i], true) : this.read(i)),
       onBackground: () => {
-        if (this.area !== null) this.isolate(null);
+        if (this.reading >= 0) this.closeReader();
+        else if (this.area !== null) this.isolate(null);
       },
+      onResize: () => this.updateInsets(),
       onSettle: () => this.syncForm(),
     });
     this.area = null;
     this.sub = null;
+    this.reading = -1;
+    this.history = [];
     this.query = '';
     this.buildChrome();
     this.keys = (e) => this.onKey(e);
@@ -85,7 +94,10 @@ export class BrainUI {
     this.search = h('input', { class: 'bv-search', placeholder: 'Search your brain…  ( / )', spellcheck: 'false' });
     this.search.addEventListener('input', () => this.onSearch());
     this.search.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && this.hits?.length) this.host.open?.(this.d.notes[this.hits[0]]);
+      if (e.key === 'Enter' && this.hits?.length && this.hits[0] >= 0) {
+        if (e.metaKey || e.ctrlKey) this.host.open?.(this.d.notes[this.hits[0]], true);
+        else this.read(this.hits[0]);
+      }
       if (e.key === 'Escape') {
         this.search.value = '';
         this.onSearch();
@@ -104,7 +116,9 @@ export class BrainUI {
       btn('camera', '', () => this.snap(), 'bv-icon-btn'),
       btn('reset', '', () => this.engine.resetCamera(), 'bv-icon-btn'),
       this.viewBtn,
+      this.focusBtn = btn('eye', '', () => this.toggleFocus(), 'bv-icon-btn bv-focus-btn'),
     );
+    this.focusBtn.title = 'Focus (F)';
 
     this.left = h('div', { class: 'bv-panel bv-left' });
     this.right = h('div', { class: 'bv-panel bv-right' });
@@ -123,15 +137,129 @@ export class BrainUI {
     this.time = { slider, play, date, count };
     this.timebar = h('div', { class: 'bv-timebar' }, play, slider, h('div', { class: 'bv-tinfo' }, date, count), h('button', { class: 'bv-tclose', html: I.x, onclick: () => this.toggleTime(false) }));
 
-    this.root.append(top, this.left, this.right, this.timebar, this.tip, this.toast);
+    this.reader = h('div', { class: 'bv-reader' });
+    this.root.append(top, this.left, this.right, this.reader, this.timebar, this.tip, this.toast);
     this.renderRight();
     this.root.classList.toggle('bv-panel-open', s.panel);
+    this.updateInsets(true);
   }
 
   togglePanel(v) {
     this.s.panel = v ?? !this.s.panel;
     this.root.classList.toggle('bv-panel-open', this.s.panel);
+    this.updateInsets();
     this.save();
+  }
+
+  // Tell the engine how much of each side is covered so the form re-centers.
+  updateInsets(instant = false) {
+    if (!this.reader || !this.root.clientWidth) return;
+    const gap = 14;
+    const l = this.left.offsetParent ? this.left.offsetWidth + gap : 0;
+    let r = 0;
+    if (this.reading >= 0) r = this.readerWidth() + gap;
+    else if (this.s.panel) r = this.right.offsetWidth + gap;
+    this.reader.style.width = `${this.readerWidth()}px`;
+    this.engine.setInsets(l, r, instant);
+  }
+  readerWidth() {
+    const W = this.root.clientWidth || 1200;
+    return Math.round(Math.max(300, Math.min(480, W * 0.36)));
+  }
+
+  toggleFocus(v) {
+    const on = this.host.focus ? this.host.focus(v) : this.domFullscreen(v);
+    this.setFocusState(on);
+  }
+  setFocusState(on) {
+    this.focusOn = !!on;
+    this.focusBtn.classList.toggle('on', this.focusOn);
+    this.focusBtn.querySelector('.bv-ico').innerHTML = this.focusOn ? I.eyeOff : I.eye;
+    this.focusBtn.title = this.focusOn ? 'Leave focus (F / Esc)' : 'Focus (F)';
+  }
+  domFullscreen(v) {
+    const on = v ?? !document.fullscreenElement;
+    if (on && !document.fullscreenElement) this.root.requestFullscreen?.();
+    else if (!on && document.fullscreenElement) document.exitFullscreen?.();
+    return on;
+  }
+
+  // ---- note reader --------------------------------------------------------
+  // Slides in from the right, renders the note, lights its links in the brain.
+  // mode: 'link' pushes history, 'back' keeps it, anything else starts fresh.
+  read(i, mode) {
+    const d = this.d, n = d.notes[i];
+    if (!n) return;
+    if (mode === 'link' && this.reading >= 0 && this.reading !== i) this.history.push(this.reading);
+    else if (mode !== 'back') this.history = [];
+    this.reading = i;
+    this.engine.setPinned(i);
+    this.engine.flash(i);
+    this.engine.peek(i);
+    const c = this.engine.areaColorHex(n.area);
+    const R = this.reader;
+    this.cleanup?.();
+    this.cleanup = null;
+    R.innerHTML = '';
+    R.style.setProperty('--c', c);
+    const ib = (icon, title, on) => h('button', { class: 'bv-rbtn', title, html: I[icon], onclick: on });
+    const head = h('div', { class: 'bv-rd-head' },
+      this.history.length ? ib('back', 'Back', () => this.read(this.history.pop(), 'back')) : null,
+      h('div', { class: 'bv-rd-meta' }, h('i', { style: `background:${c};box-shadow:0 0 8px ${c}` }), n.area, h('span', {}, ` · ${n.folder}`)),
+      h('div', { class: 'bv-spacer' }),
+      ib('open', 'Open in a tab (⌘-click)', () => { this.host.open?.(n, true); this.closeReader(); }),
+      ib('x', 'Close (Esc / ⌘W)', () => this.closeReader()),
+    );
+    const title = h('div', { class: 'bv-rd-title' }, n.name);
+    const sub = h('div', { class: 'bv-rd-sub' }, `${fmtDate(n.time)} · ${n.deg} link${n.deg === 1 ? '' : 's'}`);
+    const body = h('div', { class: 'bv-rd-body markdown-rendered' });
+    body.addEventListener('click', (e) => {
+      const a = e.target.closest?.('a');
+      if (!a) return;
+      const href = a.getAttribute('data-href') || (a.classList.contains('internal-link') ? a.getAttribute('href') : null);
+      if (!href) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const path = this.host.resolve?.(href, n.path);
+      const j = path ? d.notes.findIndex((q) => q.path === path) : -1;
+      if (j >= 0 && !(e.metaKey || e.ctrlKey)) this.read(j, 'link');
+      else if (path) this.host.open?.({ path }, true);
+    }, true);
+    const nb = [...d.neighbors[i]].sort((a, b) => d.notes[b].deg - d.notes[a].deg);
+    const links = nb.length ? h('div', { class: 'bv-rd-links' },
+      h('div', { class: 'bv-h' }, `Connected · ${nb.length}`),
+      h('div', { class: 'bv-chips' }, ...nb.map((j) => {
+        const q = d.notes[j], cc = this.engine.areaColorHex(q.area);
+        return h('button', { class: 'bv-chip', onclick: () => this.read(j, 'link'), onmouseenter: () => this.engine.setPinned(j), onmouseleave: () => this.engine.setPinned(this.reading) },
+          h('i', { style: `background:${cc}` }), q.name);
+      }))) : null;
+    const scroll = h('div', { class: 'bv-rd-scroll' }, title, sub, body, links);
+    R.append(head, scroll);
+    if (this.host.render) {
+      Promise.resolve(this.host.render(n, body)).then((fn) => {
+        if (this.reading === i) this.cleanup = fn;
+        else fn?.();
+      });
+    } else body.append(h('p', { class: 'bv-muted' }, 'Note preview shows inside Obsidian.'));
+    this.root.classList.add('bv-reading');
+    this.updateInsets();
+    this.root.focus({ preventScroll: true });
+  }
+  closeReader() {
+    if (this.reading < 0) return false;
+    this.reading = -1;
+    this.history = [];
+    this.engine.setPinned(-1);
+    this.root.classList.remove('bv-reading');
+    this.updateInsets();
+    this.engine.resetCamera();
+    setTimeout(() => {
+      if (this.reading < 0) {
+        this.cleanup?.();
+        this.cleanup = null;
+      }
+    }, 450);
+    return true;
   }
 
   // ---- left panel ---------------------------------------------------------
@@ -163,7 +291,7 @@ export class BrainUI {
     const top = h('div', { class: 'bv-top5' });
     st.top.forEach((i, k) => {
       const n = d.notes[i];
-      top.append(h('div', { class: 'bv-topn', onclick: () => this.focusNote(i), ondblclick: () => this.host.open?.(n) }, h('i', {}, String(k + 1)), h('span', {}, n.name), h('em', {}, n.deg)));
+      top.append(h('div', { class: 'bv-topn', onclick: (e) => (e.metaKey || e.ctrlKey ? this.host.open?.(n, true) : this.read(i)) }, h('i', {}, String(k + 1)), h('span', {}, n.name), h('em', {}, n.deg)));
     });
     scan.append(top);
     scan.append(h('div', { class: 'bv-h' }, 'Insights'));
@@ -174,7 +302,7 @@ export class BrainUI {
     ins.append(h('p', {}, 'This month: ', h('b', {}, String(st.thisMonth)), ' new notes ', h('span', { class: up ? 'bv-up' : 'bv-down' }, `${up ? '▲' : '▼'} vs ${st.lastMonth} last month`)));
     scan.append(ins);
     L.append(scan);
-    L.append(h('div', { class: 'bv-hint' }, h('b', {}, 'Click'), ' a dot to open the note · ', h('b', {}, 'Drag'), ' to turn · Scroll to zoom', h('br'), h('b', {}, 'Spine'), ' = your timeline (top = newest)'));
+    L.append(h('div', { class: 'bv-hint' }, h('b', {}, 'Click'), ' a dot to read it · ', h('b', {}, '⌘-click'), ' opens a tab · ', h('b', {}, 'Drag'), ' to turn · Scroll to zoom', h('br'), h('b', {}, 'Spine'), ' = your timeline (top = newest)'));
     if (this.area || this.query) L.append(h('button', { class: 'bv-wide', onclick: () => { this.search.value = ''; this.onSearch(); this.isolate(null); } }, 'Show everything'));
   }
 
@@ -272,7 +400,7 @@ export class BrainUI {
     R.append(this.slider('Point size', null, 0.3, 2.5, s.pointSize, (v) => (this.s.pointSize = v), (v) => `${Math.round(v * 100)}%`).el);
     R.append(this.slider('Glow', null, 0, 2.5, s.glow, (v) => (this.s.glow = v), (v) => `${Math.round(v * 100)}%`).el);
     R.append(this.slider('Brightness', null, 0.3, 2.5, s.brightness, (v) => (this.s.brightness = v), (v) => `${Math.round(v * 100)}%`).el);
-    R.append(h('div', { class: 'bv-keys' }, 'Keys: 1–8 forms · / search · T time travel · V view'));
+    R.append(h('div', { class: 'bv-keys' }, 'Keys: 1–8 forms · / search · T time travel · V view · F focus · Esc close'));
   }
 
   slider(label, right, min, max, val, on, fmt, accent = false, onEnd) {
@@ -347,7 +475,7 @@ export class BrainUI {
         h('div', { class: 'bv-tip-t' }, n.name),
         h('div', { class: 'bv-tip-m' }, h('i', { style: `background:${c};box-shadow:0 0 6px ${c}` }), n.area, h('span', {}, ` · ${n.folder}`)),
         h('div', { class: 'bv-tip-m' }, `${n.deg} link${n.deg === 1 ? '' : 's'} · ${fmtDate(n.time)}`),
-        h('div', { class: 'bv-tip-h' }, 'Click to open'),
+        h('div', { class: 'bv-tip-h' }, 'Click to read · ⌘-click opens a tab'),
       );
       this.tip.classList.add('on');
     }
@@ -427,7 +555,13 @@ export class BrainUI {
       this.setForm(FORMS[+e.key - 1].id);
     } else if (e.key === 't' || e.key === 'T') this.toggleTime();
     else if (e.key === 'v' || e.key === 'V') this.togglePanel();
-    else if (e.key === 'Escape') this.isolate(null);
+    else if (e.key === 'f' || e.key === 'F') this.toggleFocus();
+    else if (e.key === 'Escape') {
+      if (this.reading >= 0) this.closeReader();
+      else if (this.focusOn) this.toggleFocus(false);
+      else if (this.root.classList.contains('bv-time-on')) this.toggleTime(false);
+      else this.isolate(null);
+    }
     else return;
     e.stopPropagation();
   }
@@ -436,6 +570,7 @@ export class BrainUI {
     this.engine.paused = !v;
   }
   destroy() {
+    this.cleanup?.();
     this.stopTime();
     this.engine.destroy();
     this.root.remove();

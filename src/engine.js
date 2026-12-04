@@ -247,13 +247,20 @@ export class BrainEngine {
       this.mouse.y = e.clientY - b.top;
     });
     canvas.addEventListener('pointerleave', () => (this.mouse.x = -1e4));
-    canvas.addEventListener('pointerdown', (e) => (this.mouse.down = [e.clientX, e.clientY]));
+    canvas.addEventListener('pointerdown', (e) => {
+      this.mouse.down = [e.clientX, e.clientY];
+      this.mouse.downHover = this.hover;
+    });
     canvas.addEventListener('pointerup', (e) => {
       const d = this.mouse.down;
       this.mouse.down = null;
       if (!d || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > 5) return;
-      if (this.hover >= 0) this.hooks.onOpen?.(this.hover, e);
-      else this.hooks.onBackground?.();
+      const i = this.mouse.downHover ?? -1;
+      if (i >= 0) this.hooks.onOpen?.(i, e);
+      else this.hooks.onBackground?.(e);
+    });
+    canvas.addEventListener('dblclick', () => {
+      if ((this.mouse.downHover ?? -1) < 0) this.resetCamera();
     });
 
     this.ro = new ResizeObserver(() => this.resize());
@@ -614,7 +621,7 @@ export class BrainEngine {
     this.mixTarget = null;
     this.upload();
     this.trans = { t0: this.t, dur, after: () => this.settle(id) };
-    this.flyCamera(target.camera, dur * 0.95);
+    this.flyCamera(target.camera, dur * 0.95, !!target.faceCamera);
   }
 
   // After a morph: A = brain, B = the alternate layout, so the slider works.
@@ -648,7 +655,9 @@ export class BrainEngine {
     if (a && b) {
       const e = ease(v);
       const L = (x, y) => x + (y - x) * e;
-      this.flyCamera({ target: a.target.map((q, i) => L(q, b.target[i])), dist: L(a.dist, b.dist), polar: L(a.polar ?? 1.45, b.polar ?? 1.45) }, 0.7);
+      const face = !!(v > 0.5 ? this.Bl.lay : this.A.lay).faceCamera;
+      const az = face ? (v > 0.5 ? b : a).azimuth : undefined;
+      this.flyCamera({ target: a.target.map((q, i) => L(q, b.target[i])), dist: L(a.dist, b.dist), polar: L(a.polar ?? 1.45, b.polar ?? 1.45), azimuth: az }, 0.7, face);
     }
   }
 
@@ -668,7 +677,7 @@ export class BrainEngine {
     };
   }
 
-  flyCamera(cam, dur) {
+  flyCamera(cam, dur, face) {
     const off = this.camera.position.clone().sub(this.controls.target);
     const sph = new THREE.Spherical().setFromVector3(off);
     let theta1 = sph.theta;
@@ -682,7 +691,8 @@ export class BrainEngine {
       from: { target: this.controls.target.clone(), r: sph.radius, phi: sph.phi, theta: sph.theta },
       to: { target: new THREE.Vector3(...cam.target), r: cam.dist * this.fit(), phi: cam.polar ?? 1.45, theta: theta1 },
     };
-    this.faceCamera = !!this.getLayout(this.s.form).faceCamera;
+    this.faceCamera = face ?? !!this.getLayout(this.s.form).faceCamera;
+    this.swayBase = undefined;
   }
   fit() {
     // pull back on tall/narrow panes so the whole form fits
@@ -690,7 +700,8 @@ export class BrainEngine {
     return a < 1.15 ? Math.min(1.9, 1.15 / a) : 1;
   }
   resetCamera() {
-    this.flyCamera(this.getLayout(this.s.form).camera, 1.4);
+    const lay = this.shownLayout() || this.getLayout(this.s.form);
+    this.flyCamera(lay.camera, 1.4, !!lay.faceCamera);
   }
   focusNote(i) {
     if (!this.d) return;
@@ -701,6 +712,23 @@ export class BrainEngine {
       t0: this.t, dur: 1.4,
       from: { target: this.controls.target.clone(), r: sph.radius, phi: sph.phi, theta: sph.theta },
       to: { target: new THREE.Vector3(p[0], p[1], p[2]), r: Math.min(sph.radius, 6.5), phi: sph.phi, theta: sph.theta },
+    };
+  }
+
+  setPinned(i) {
+    this.pinned = i ?? -1;
+  }
+  // Glide toward a note without losing the overall form.
+  peek(i) {
+    if (!this.d || i < 0) return;
+    const p = this.orbCur.subarray(i * 3, i * 3 + 3);
+    const off = this.camera.position.clone().sub(this.controls.target);
+    const sph = new THREE.Spherical().setFromVector3(off);
+    const tg = this.controls.target.clone().lerp(new THREE.Vector3(p[0], p[1], p[2]), 0.55);
+    this.camAnim = {
+      t0: this.t, dur: 1.3,
+      from: { target: this.controls.target.clone(), r: sph.radius, phi: sph.phi, theta: sph.theta },
+      to: { target: tg, r: Math.max(4.5, sph.radius * 0.78), phi: sph.phi, theta: sph.theta },
     };
   }
 
@@ -726,6 +754,35 @@ export class BrainEngine {
     this.h = h;
     this.bgUni.uRes.value.set(w, h);
     this.uni.uPx.value = this.renderer.getPixelRatio() * Math.max(0.6, h / 950);
+    this.applyView(true);
+    this.hooks.onResize?.();
+  }
+
+  // Panels cover the sides: shift the projection so the form sits in the middle
+  // of the open space, and shrink a little when that space gets narrow.
+  setInsets(l, r, instant = false) {
+    this.inset = { l, r };
+    if (!this.insetCur || instant) this.insetCur = { l, r };
+  }
+  applyView(force = false, dt = 0) {
+    if (!this.inset || !this.w) return;
+    const c = this.insetCur, t = this.inset;
+    const k = force && dt === 0 ? 0 : 1 - Math.exp(-dt * 6);
+    if (k) {
+      c.l += (t.l - c.l) * k;
+      c.r += (t.r - c.r) * k;
+      if (Math.abs(t.l - c.l) < 0.3 && Math.abs(t.r - c.r) < 0.3) { c.l = t.l; c.r = t.r; }
+    }
+    const W = this.w, H = this.h;
+    const dx = (c.l - c.r) / 2;
+    const free = Math.max(1, W - c.l - c.r);
+    const zoom = Math.min(1, Math.max(0.55, free / (W * 0.6)));
+    if (!force && this._vx === dx && this._vz === zoom) return;
+    this._vx = dx;
+    this._vz = zoom;
+    this.camera.setViewOffset(W, H, -dx, 0, W, H);
+    this.camera.zoom = zoom;
+    this.camera.updateProjectionMatrix();
   }
 
   loop() {
@@ -786,6 +843,7 @@ export class BrainEngine {
     this.linkShow = want(this.linkShow ?? 0, Math.min(0.85, la * (s.allLinks ? 3 : dens)), 3);
     u.uLinkAlpha.value = this.linkShow * (this.A.lay ? 1 : ease(u.uMix.value));
 
+    this.applyView(false, dt);
     this.updateCamera(dt);
     this.updateOrbs();
     this.updateHover();
@@ -806,7 +864,7 @@ export class BrainEngine {
         a.from.phi + (a.to.phi - a.from.phi) * e,
         a.from.theta + (a.to.theta - a.from.theta) * e,
       );
-      if (this.s.turning && a.to.theta === a.from.theta) {
+      if (this.s.turning && !this.faceCamera && a.to.theta === a.from.theta) {
         a.from.theta += dt * 0.1 * this.s.speed;
         a.to.theta += dt * 0.1 * this.s.speed;
       }
@@ -858,7 +916,8 @@ export class BrainEngine {
   updateHover() {
     const mx = this.mouse.x, my = this.mouse.y;
     let best = -1, bd = 15 * 15;
-    if (mx > -1e3 && this.s.showNotes && !this.mouse.down) {
+    if (this.mouse.down) return;
+    if (mx > -1e3 && this.s.showNotes) {
       const q = [0, 0, 0];
       const cv = this.cur;
       for (let i = 0; i < this.N; i++) {
@@ -881,7 +940,7 @@ export class BrainEngine {
 
   updateState(dt) {
     const N = this.N, cv = this.cur, sdat = this.stateData;
-    const h = this.hover;
+    const h = this.hover >= 0 ? this.hover : this.pinned ?? -1;
     const nb = h >= 0 ? new Set(this.d.neighbors[h]) : null;
     const f = this.filter;
     const k = 1 - Math.exp(-dt * 7);

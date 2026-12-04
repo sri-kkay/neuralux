@@ -1,5 +1,5 @@
 // Obsidian entry: a "Brain View" tab that reads the vault and hands it to BrainUI.
-import { Plugin, ItemView, PluginSettingTab, Setting, TFile, debounce } from 'obsidian';
+import { Plugin, ItemView, PluginSettingTab, Setting, TFile, debounce, MarkdownRenderer, Component, Scope } from 'obsidian';
 import { BrainUI, DEFAULTS } from './ui.js';
 import { prepare } from './data.js';
 
@@ -47,6 +47,14 @@ class BrainLeaf extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
+    if (!this.scope) this.scope = new Scope(this.app.scope);
+    // ⌘W closes the note reader first; with no reader open it closes the tab as usual.
+    this.scope.register(['Mod'], 'w', () => (this.ui?.reading >= 0 ? (this.ui.closeReader(), false) : true));
+    this.scope.register([], 'Escape', () => {
+      if (this.ui?.reading >= 0) return this.ui.closeReader(), false;
+      if (document.body.classList.contains('bv-focus')) return this.plugin.toggleFocus(false), this.ui?.setFocusState(false), false;
+      return true;
+    });
   }
   getViewType() { return VIEW; }
   getDisplayText() { return 'Brain View'; }
@@ -56,10 +64,31 @@ class BrainLeaf extends ItemView {
     el.empty();
     const p = this.plugin;
     this.ui = new BrainUI(el, p.cfg.view, {
-      open: (n, newLeaf) => {
+      open: (n) => {
         const f = this.app.vault.getAbstractFileByPath(n.path);
-        if (f instanceof TFile) this.app.workspace.getLeaf(newLeaf ? 'tab' : 'tab').openFile(f);
+        if (!(f instanceof TFile)) return;
+        if (document.body.classList.contains('bv-focus')) {
+          p.toggleFocus(false);
+          this.ui?.setFocusState(false);
+        }
+        this.app.workspace.getLeaf('tab').openFile(f);
       },
+      render: async (n, el) => {
+        const f = this.app.vault.getAbstractFileByPath(n.path);
+        if (!(f instanceof TFile)) return null;
+        let md = await this.app.vault.cachedRead(f);
+        const fp = this.app.metadataCache.getFileCache(f)?.frontmatterPosition;
+        if (fp) md = md.slice(fp.end.offset).replace(/^\s+/, '');
+        const comp = new Component();
+        comp.load();
+        await MarkdownRenderer.render(this.app, md || '*Empty note.*', el, f.path, comp);
+        return () => comp.unload();
+      },
+      resolve: (link, from) => {
+        const path = link.split('#')[0].split('|')[0];
+        return this.app.metadataCache.getFirstLinkpathDest(path, from)?.path || null;
+      },
+      focus: (v) => p.toggleFocus(v),
       save: (s) => {
         p.cfg.view = { ...s };
         p.saveSettings();
@@ -82,6 +111,7 @@ class BrainLeaf extends ItemView {
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.ui?.setVisible(this.containerEl.isShown())));
   }
   async onClose() {
+    if (document.body.classList.contains('bv-focus')) this.plugin.toggleFocus(false);
     this.ui?.destroy();
     this.ui = null;
   }
@@ -106,6 +136,11 @@ export default class BrainViewPlugin extends Plugin {
     this.registerView(VIEW, (leaf) => new BrainLeaf(leaf, this));
     this.addRibbonIcon('brain-circuit', 'Open Brain View', () => this.open());
     this.addCommand({ id: 'open', name: 'Open Brain View', callback: () => this.open() });
+    this.addCommand({ id: 'focus', name: 'Toggle focus mode', callback: async () => {
+      await this.open();
+      const on = this.toggleFocus();
+      this.app.workspace.getLeavesOfType(VIEW).forEach((l) => l.view.ui?.setFocusState(on));
+    } });
     this.addSettingTab(new BrainSettings(this.app, this));
   }
   async open() {
@@ -116,4 +151,22 @@ export default class BrainViewPlugin extends Plugin {
     this.app.workspace.revealLeaf(leaf);
   }
   async saveSettings() { await this.saveData(this.cfg); }
+  // Same idea as Nebula's focus: hide Obsidian's chrome and fold both sidebars.
+  toggleFocus(v) {
+    const ws = this.app.workspace, body = document.body;
+    const on = v ?? !body.classList.contains('bv-focus');
+    if (on === body.classList.contains('bv-focus')) return on;
+    body.classList.toggle('bv-focus', on);
+    if (on) {
+      this._ls = !ws.leftSplit.collapsed;
+      this._rs = !ws.rightSplit.collapsed;
+      ws.leftSplit.collapse();
+      ws.rightSplit.collapse();
+    } else {
+      if (this._ls) ws.leftSplit.expand();
+      if (this._rs) ws.rightSplit.expand();
+    }
+    return on;
+  }
+  onunload() { document.body.classList.remove('bv-focus'); }
 }

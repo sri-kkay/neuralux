@@ -299,7 +299,7 @@ function timeline(ctx) {
     lastRank = m.rank;
     anchors.push({ text: fmtMonth(m.t), tick: true, pos: [-Wd + 2 * Wd * m.rank, yb, 0] });
   }
-  return { pos, anchors, camera: { target: [-0.9, 0, 0], dist: Wd * 2.75 + 1.5, polar: 1.52, azimuth: 0 }, linkAlpha: 0.1 };
+  return { pos, anchors, camera: { target: [-0.9, 0, 0], dist: Wd * 2.75 + 1.5, polar: 1.52, azimuth: 0 }, linkAlpha: 0.1, faceCamera: true };
 }
 
 function blocks(ctx) {
@@ -399,7 +399,7 @@ function orbs(ctx) {
   });
   writeBody(ctx, pos, true);
   const anchors = groups.map((g, k) => ({ text: g.key, group: g.key, pos: [cents[k][0], cents[k][1] + radii[k] + 0.2, cents[k][2]] }));
-  return { pos, anchors, camera: { target: [0, 0, 0], dist: Math.max(7, bounds(np, N) * 2.6 + 2), polar: 1.4 }, linkAlpha: 0.1 };
+  return { pos, anchors, camera: { target: [0, 0, 0], dist: Math.max(7.5, bounds(np, N) * 2.95 + 2.4), polar: 1.4, azimuth: 0 }, linkAlpha: 0.1, faceCamera: true };
 }
 
 function year(ctx) {
