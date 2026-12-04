@@ -108,7 +108,7 @@ void main(){
   vec3 p = mix(posA, posB, e) + flyOff(seed2.y, e);
   vec4 s1 = noteState(ends.x), s2 = noteState(ends.y);
   float hl = min(s1.r, s2.r) * uFocus;
-  vAlpha = (uLinkAlpha * 1.5 * mix(1.0, 0.7, uFocus) + hl * 2.6) * s1.g * s2.g * uBright;
+  vAlpha = (uLinkAlpha * 1.5 * mix(1.0, 0.25, uFocus) + hl * 1.6) * s1.g * s2.g * uBright;
   vColor = mix(colA, colB, uColorMix);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`;
@@ -130,7 +130,7 @@ void main(){
   vec3 p = mix(p1, p2, u);
   vec4 s1 = noteState(ends.x), s2 = noteState(ends.y);
   float hl = min(s1.r, s2.r) * uFocus;
-  float a = (uLinkAlpha * 2.2 * mix(1.0, 0.35, uFocus) + hl * 2.2) * sin(u * 3.14159) * s1.g * s2.g;
+  float a = (uLinkAlpha * 2.2 * mix(1.0, 0.2, uFocus) + hl * 1.4) * sin(u * 3.14159) * s1.g * s2.g;
   vColor = mix(c1, c2, u); vAlpha = a * uBright;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
@@ -724,14 +724,11 @@ export class BrainEngine {
     const p = this.orbCur.subarray(i * 3, i * 3 + 3);
     const off = this.camera.position.clone().sub(this.controls.target);
     const sph = new THREE.Spherical().setFromVector3(off);
-    // Always measured from the form's home framing, so clicking note after note
-    // doesn't keep zooming in.
-    const home = (this.shownLayout() || this.getLayout(this.s.form)).camera;
-    const tg = new THREE.Vector3(...home.target).lerp(new THREE.Vector3(p[0], p[1], p[2]), 0.55);
+    const tg = this.controls.target.clone().lerp(new THREE.Vector3(p[0], p[1], p[2]), 0.55);
     this.camAnim = {
       t0: this.t, dur: 1.3,
       from: { target: this.controls.target.clone(), r: sph.radius, phi: sph.phi, theta: sph.theta },
-      to: { target: tg, r: Math.max(4.5, home.dist * this.fit() * 0.78), phi: sph.phi, theta: sph.theta },
+      to: { target: tg, r: Math.max(4.5, sph.radius * 0.78), phi: sph.phi, theta: sph.theta },
     };
   }
 
@@ -842,7 +839,7 @@ export class BrainEngine {
     u.uDust.value = 1 + 0.9 * (1 - this.bodyVis());
     u.uNotesVis.value = this.notesShow;
     const la = (this.A.lay?.linkAlpha ?? 0) + ((this.Bl.lay?.linkAlpha ?? 0) - (this.A.lay?.linkAlpha ?? 0)) * ease(u.uMix.value);
-    const dens = Math.min(1, Math.sqrt(3.5 / Math.max(1, this.d.stats.avg)));
+    const dens = Math.min(1, 2.4 / Math.max(1, this.d.stats.avg));
     this.linkShow = want(this.linkShow ?? 0, Math.min(0.85, la * (s.allLinks ? 3 : dens)), 3);
     u.uLinkAlpha.value = this.linkShow * (this.A.lay ? 1 : ease(u.uMix.value));
 
