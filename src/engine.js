@@ -724,11 +724,14 @@ export class BrainEngine {
     const p = this.orbCur.subarray(i * 3, i * 3 + 3);
     const off = this.camera.position.clone().sub(this.controls.target);
     const sph = new THREE.Spherical().setFromVector3(off);
-    const tg = this.controls.target.clone().lerp(new THREE.Vector3(p[0], p[1], p[2]), 0.55);
+    // Always measured from the form's home framing, so clicking note after note
+    // doesn't keep zooming in.
+    const home = (this.shownLayout() || this.getLayout(this.s.form)).camera;
+    const tg = new THREE.Vector3(...home.target).lerp(new THREE.Vector3(p[0], p[1], p[2]), 0.55);
     this.camAnim = {
       t0: this.t, dur: 1.3,
       from: { target: this.controls.target.clone(), r: sph.radius, phi: sph.phi, theta: sph.theta },
-      to: { target: tg, r: Math.max(4.5, sph.radius * 0.78), phi: sph.phi, theta: sph.theta },
+      to: { target: tg, r: Math.max(4.5, home.dist * this.fit() * 0.78), phi: sph.phi, theta: sph.theta },
     };
   }
 

@@ -113,8 +113,8 @@ export class BrainUI {
       h('div', { class: 'bv-search-wrap' }, this.search, this.hitCount = h('span', { class: 'bv-hits' })),
       h('div', { class: 'bv-spacer' }),
       this.timeBtn,
-      btn('camera', '', () => this.snap(), 'bv-icon-btn'),
-      btn('reset', '', () => this.engine.resetCamera(), 'bv-icon-btn'),
+      this.tipBtn(btn('camera', '', () => this.snap(), 'bv-icon-btn'), 'Save screenshot'),
+      this.tipBtn(btn('reset', '', () => this.engine.resetCamera(), 'bv-icon-btn'), 'Reset view (or double-click empty space)'),
       this.viewBtn,
       this.focusBtn = btn('eye', '', () => this.toggleFocus(), 'bv-icon-btn bv-focus-btn'),
     );
@@ -142,6 +142,11 @@ export class BrainUI {
     this.renderRight();
     this.root.classList.toggle('bv-panel-open', s.panel);
     this.updateInsets(true);
+  }
+
+  tipBtn(b, t) {
+    b.title = t;
+    return b;
   }
 
   togglePanel(v) {
