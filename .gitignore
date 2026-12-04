@@ -1,0 +1,6 @@
+node_modules
+dist
+dev/*.bundle.js*
+dev/standalone.html
+dev/styles.css
+dev/data.json

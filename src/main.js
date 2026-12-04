@@ -1,0 +1,119 @@
+// Obsidian entry: a "Brain View" tab that reads the vault and hands it to BrainUI.
+import { Plugin, ItemView, PluginSettingTab, Setting, TFile, debounce } from 'obsidian';
+import { BrainUI, DEFAULTS } from './ui.js';
+import { prepare } from './data.js';
+
+const VIEW = 'brain-view';
+const PLUGIN_DEFAULTS = { areaProp: 'area', exclude: 'Templates', view: {} };
+
+function firstArea(v) {
+  if (Array.isArray(v)) v = v[0];
+  if (typeof v !== 'string') return null;
+  const m = v.match(/\[\[([^\]|#]+)/);
+  return (m ? m[1] : v).trim() || null;
+}
+const prettyFolder = (f) => f.replace(/^\d+\s+/, '');
+
+export function vaultData(app, cfg) {
+  const ex = cfg.exclude.split(',').map((s) => s.trim()).filter(Boolean);
+  const files = app.vault.getMarkdownFiles().filter((f) => !ex.some((e) => f.path === e || f.path.startsWith(e + '/')));
+  const fm = files.map((f) => app.metadataCache.getFileCache(f)?.frontmatter || {});
+  const areaNames = new Set(fm.map((m) => firstArea(m[cfg.areaProp])).filter(Boolean));
+  const idx = new Map(files.map((f, i) => [f.path, i]));
+  const notes = files.map((f, i) => {
+    const m = fm[i];
+    let area = firstArea(m[cfg.areaProp]);
+    if (!area && areaNames.has(f.basename)) area = f.basename;
+    if (!area) area = areaNames.size ? 'Core' : prettyFolder(f.path.split('/')[0] || 'Core');
+    const top = f.path.includes('/') ? prettyFolder(f.path.split('/')[0]) : 'Root';
+    let time = f.stat.ctime;
+    const c = m.created ? Date.parse(m.created) : NaN;
+    if (!isNaN(c)) time = c + (f.stat.ctime % 86400000);
+    return { name: f.basename, path: f.path, area, folder: top, time };
+  });
+  const links = [];
+  for (const [src, dests] of Object.entries(app.metadataCache.resolvedLinks)) {
+    const a = idx.get(src);
+    if (a === undefined) continue;
+    for (const d of Object.keys(dests)) {
+      const b = idx.get(d);
+      if (b !== undefined) links.push([a, b]);
+    }
+  }
+  return { title: app.vault.getName(), notes, links };
+}
+
+class BrainLeaf extends ItemView {
+  constructor(leaf, plugin) {
+    super(leaf);
+    this.plugin = plugin;
+  }
+  getViewType() { return VIEW; }
+  getDisplayText() { return 'Brain View'; }
+  getIcon() { return 'brain-circuit'; }
+  async onOpen() {
+    const el = this.contentEl;
+    el.empty();
+    const p = this.plugin;
+    this.ui = new BrainUI(el, p.cfg.view, {
+      open: (n, newLeaf) => {
+        const f = this.app.vault.getAbstractFileByPath(n.path);
+        if (f instanceof TFile) this.app.workspace.getLeaf(newLeaf ? 'tab' : 'tab').openFile(f);
+      },
+      save: (s) => {
+        p.cfg.view = { ...s };
+        p.saveSettings();
+      },
+      saveImage: async (url) => {
+        const bin = Uint8Array.from(atob(url.split(',')[1]), (c) => c.charCodeAt(0));
+        const name = `Brain View ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.png`;
+        const path = await this.app.fileManager.getAvailablePathForAttachment(name);
+        await this.app.vault.createBinary(path, bin.buffer);
+        return `Saved ${path}`;
+      },
+    });
+    const load = () => this.ui.setData(prepare(vaultData(this.app, p.cfg)));
+    if (this.app.metadataCache.resolvedLinks && Object.keys(this.app.metadataCache.resolvedLinks).length) load();
+    else this.registerEvent(this.app.metadataCache.on('resolved', () => !this.ui.d && load()));
+    const refresh = debounce(() => this.ui && this.ui.d && load(), 4000, true);
+    this.registerEvent(this.app.vault.on('create', refresh));
+    this.registerEvent(this.app.vault.on('delete', refresh));
+    this.registerEvent(this.app.vault.on('rename', refresh));
+    this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.ui?.setVisible(this.containerEl.isShown())));
+  }
+  async onClose() {
+    this.ui?.destroy();
+    this.ui = null;
+  }
+}
+
+class BrainSettings extends PluginSettingTab {
+  constructor(app, plugin) { super(app, plugin); this.plugin = plugin; }
+  display() {
+    const { containerEl: c } = this;
+    c.empty();
+    new Setting(c).setName('Area property').setDesc('Frontmatter key that names the area of life a note belongs to.')
+      .addText((t) => t.setValue(this.plugin.cfg.areaProp).onChange(async (v) => { this.plugin.cfg.areaProp = v.trim() || 'area'; await this.plugin.saveSettings(); }));
+    new Setting(c).setName('Excluded folders').setDesc('Comma-separated.')
+      .addText((t) => t.setValue(this.plugin.cfg.exclude).onChange(async (v) => { this.plugin.cfg.exclude = v; await this.plugin.saveSettings(); }));
+    new Setting(c).setName('Reset view settings').addButton((b) => b.setButtonText('Reset').onClick(async () => { this.plugin.cfg.view = { ...DEFAULTS }; await this.plugin.saveSettings(); }));
+  }
+}
+
+export default class BrainViewPlugin extends Plugin {
+  async onload() {
+    this.cfg = Object.assign({}, PLUGIN_DEFAULTS, await this.loadData());
+    this.registerView(VIEW, (leaf) => new BrainLeaf(leaf, this));
+    this.addRibbonIcon('brain-circuit', 'Open Brain View', () => this.open());
+    this.addCommand({ id: 'open', name: 'Open Brain View', callback: () => this.open() });
+    this.addSettingTab(new BrainSettings(this.app, this));
+  }
+  async open() {
+    const ex = this.app.workspace.getLeavesOfType(VIEW)[0];
+    if (ex) return this.app.workspace.revealLeaf(ex);
+    const leaf = this.app.workspace.getLeaf('tab');
+    await leaf.setViewState({ type: VIEW, active: true });
+    this.app.workspace.revealLeaf(leaf);
+  }
+  async saveSettings() { await this.saveData(this.cfg); }
+}
