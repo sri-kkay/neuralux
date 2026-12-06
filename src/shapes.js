@@ -29,11 +29,11 @@ const HEMI_OFF = 0.3 * BS;
 export const SPINE_TOP = 2.55;
 export const SPINE_BOT = -3.85;
 
-export const spineZ = (y) => -0.2 + 0.09 * Math.sin((y - 0.3) * 0.9);
+export const spineZ = (y) => -0.2 + 0.24 * (Math.sin((y - 0.3) * 0.9) - 0.9);
 
 const TORSO = [
-  [2.6, 0.3], [2.2, 0.34], [1.85, 0.5], [1.4, 1.08], [0.9, 1.52], [0.3, 1.82], [-0.4, 1.92],
-  [-1.1, 1.8], [-1.8, 1.45], [-2.5, 0.98], [-3.1, 0.55], [-3.6, 0.2], [-4.0, 0.03],
+  [2.75, 0.43], [1.9, 0.46], [1.55, 0.6], [1.2, 0.95], [0.8, 1.3], [0.2, 1.64], [-0.5, 1.86],
+  [-1.15, 1.92], [-1.8, 1.78], [-2.4, 1.45], [-2.9, 1.05], [-3.3, 0.62], [-3.7, 0.34], [-4.0, 0.22],
 ];
 export function torsoW(y) {
   const P = TORSO;
@@ -45,12 +45,15 @@ export function torsoW(y) {
   const t = (P[i][0] - y) / (P[i][0] - P[i + 1][0]);
   return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
 }
-export const torsoD = (y) => 0.42 * torsoW(y) + 0.1;
+export const torsoD = (y) => 0.48 * torsoW(y) + 0.06;
+// how solid the body is at height y: fades out toward the bottom, the spine carries on alone
+export const torsoFade = (y) => { const t = Math.min(1, Math.max(0, (y + 3.75) / 2.0)); const f = t * t * (3 - 2 * t); return f * f; };
 // th: 0 = chest (+z), PI = back, PI/2 = right side. rho: 0 = spine axis, 1 = skin.
 export function torsoPt(y, th, rho = 1) {
   const sz = spineZ(y);
   const ex = torsoW(y) * Math.sin(th);
-  const ez = torsoD(y) * Math.cos(th) - 0.05;
+  const D = torsoD(y);
+  const ez = sz + D * (0.62 + Math.cos(th));
   return [ex * rho, y, sz + (ez - sz) * rho];
 }
 
@@ -165,8 +168,10 @@ export function buildBody(seed = 7, density = 1) {
       const seg = Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]);
       const n = Math.max(1, Math.round((seg / 0.011) * density * (depth ? 0.8 : 1)));
       const j = depth ? 0.004 : 0.005;
+      const keep = torsoFade(p[1]);
       for (let i = 0; i < n; i++) {
         const t = r();
+        if (r() > keep) continue;
         push(
           prev[0] + (p[0] - prev[0]) * t + gauss(r) * j,
           prev[1] + (p[1] - prev[1]) * t + gauss(r) * j,
@@ -182,7 +187,7 @@ export function buildBody(seed = 7, density = 1) {
     }
   };
   for (let L = 0; L < 21; L++) {
-    const y0 = 1.6 - L * (5.15 / 20);
+    const y0 = 1.35 - L * (4.95 / 20);
     for (const side of [-1, 1]) {
       for (let k = 0; k < 2; k++) {
         walk(Math.PI, y0 + (r() - 0.5) * 0.06, 0, side, 0.028 + 0.016 * k, 0.004 + 0.007 * k + 0.005 * (L / 29), 150, 0, r(), 0);
@@ -193,12 +198,12 @@ export function buildBody(seed = 7, density = 1) {
   // neck strands: hang from under the brain down to the shoulders
   for (let k = 0; k < 40; k++) {
     const a = (k / 40) * 6.283 + r() * 0.15;
-    const rad = 0.3 + r() * 0.08;
+    const rad = 0.4 + r() * 0.06;
     const p0 = [rad * Math.cos(a), 2.92, -0.22 + rad * 0.85 * Math.sin(a)];
     const th = Math.atan2(Math.cos(a), Math.sin(a));
-    const p3 = torsoPt(0.85 - r() * 0.3, th, 1);
-    const p1 = [p0[0] * 1.02, 2.15, p0[2]];
-    const p2 = [p0[0] * 1.15, 1.55, p0[2] * 1.1];
+    const p3 = torsoPt(0.75 - r() * 0.5, th, 1);
+    const p1 = [p0[0] * 1.02, 1.95, p0[2]];
+    const p2 = [p0[0] * 1.2, 1.45, p0[2] + (p3[2] - p0[2]) * 0.2];
     const ph = r();
     let len = 0, prev = p0;
     const n = Math.round(110 * density);
@@ -216,8 +221,8 @@ export function buildBody(seed = 7, density = 1) {
   for (let i = 0; i < 6500 * density; i++) {
     let y;
     for (;;) {
-      y = SPINE_BOT - 0.1 + r() * (1.9 - SPINE_BOT + 0.1);
-      if (r() < torsoW(y) / 1.95) break;
+      y = SPINE_BOT + r() * (1.75 - SPINE_BOT);
+      if (r() < (torsoW(y) / 2.0) * torsoFade(y)) break;
     }
     const p = torsoPt(y, r() * Math.PI * 2, 1 + gauss(r) * 0.01);
     push(p[0], p[1], p[2], K.SKIN);

@@ -63,7 +63,7 @@ void main(){
   else if (kind < 4.5) { size = 1.9 * sj; alpha = 0.6;
       float w = fract(extra * 0.25 - uTime * 0.18);
       alpha *= 1.0 + smoothstep(0.9, 1.0, w) * 1.5; }
-  else if (kind < 5.5) { size = 1.4 * sj; alpha = 0.06; }
+  else if (kind < 5.5) { size = 1.6 * sj; alpha = 0.08; }
   else                 { size = 1.8 * sj; alpha = 0.5; }
 
   float tw = 0.72 + 0.28 * sin(uTime * (1.3 + seed.z * 3.0) + ph * 3.0);
@@ -659,7 +659,7 @@ export class BrainEngine {
         void y;
         const v = 0.7 + 0.3 * r();
         if (kd === K.SPINE) c = lerp3(bodyBase, white, 0.55);
-        else if (kd === K.SKIN) c = bodyBase.map((q) => q * 0.8);
+        else if (kd === K.SKIN) c = (uc === 'rainbow' ? hexToRgb(th.accent) : bodyBase).map((q) => q * 0.8);
         else c = bodyBase.map((q) => q * v);
       }
       const l = lin(c);
