@@ -51,8 +51,8 @@ export const spineZ = (y) => -0.2 + curve(SPINE_CURVE, y);
 
 // Front view half-width: neck column, rounded shoulders, widest low, then straight V sides to the spine's end.
 const TORSO = [
-  [2.6, 0.47], [2.2, 0.49], [1.69, 0.9], [1.35, 1.33], [0.94, 1.62], [0.52, 1.84], [-0.32, 2.12], [-1.24, 2.25],
-  [-2.0, 1.59], [-2.6, 1.07], [-3.2, 0.55], [-3.6, 0.2], [-3.9, 0.03],
+  [2.6, 0.47], [2.2, 0.49], [1.69, 0.85], [1.35, 1.18], [0.94, 1.41], [0.52, 1.6], [-0.32, 1.84], [-1.24, 1.95],
+  [-2.0, 1.38], [-2.6, 0.93], [-3.2, 0.48], [-3.6, 0.17], [-3.9, 0.03],
 ];
 export const torsoW = (y) => curve(TORSO, y);
 
@@ -237,7 +237,7 @@ export function buildBody(seed = 7, density = 1) {
     let y;
     for (;;) {
       y = SPINE_BOT + r() * (1.75 - SPINE_BOT);
-      if (r() < (torsoW(y) / 2.3) * torsoFade(y)) break;
+      if (r() < (torsoW(y) / 2.0) * torsoFade(y)) break;
     }
     const p = torsoPt(y, r() * Math.PI * 2, 1 + gauss(r) * 0.01);
     push(p[0], p[1], p[2], K.SKIN);
