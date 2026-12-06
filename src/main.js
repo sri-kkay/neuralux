@@ -101,7 +101,16 @@ class BrainLeaf extends ItemView {
         return `Saved ${path}`;
       },
     });
-    const load = () => this.ui.setData(prepare(vaultData(this.app, p.cfg)));
+    // Rebuild only when notes, links, areas or folders actually changed; plain text edits
+    // used to replay the fly-in intro and interrupt whatever morph was running.
+    let lastSig = null;
+    const load = () => {
+      const raw = vaultData(this.app, p.cfg);
+      const sig = JSON.stringify([raw.notes.map((n) => [n.path, n.area, n.folder]), raw.links]);
+      if (sig === lastSig) return;
+      lastSig = sig;
+      this.ui.setData(prepare(raw));
+    };
     if (this.app.metadataCache.resolvedLinks && Object.keys(this.app.metadataCache.resolvedLinks).length) load();
     else this.registerEvent(this.app.metadataCache.on('resolved', () => !this.ui.d && load()));
     const refresh = debounce(() => this.ui && this.ui.d && load(), 4000, true);

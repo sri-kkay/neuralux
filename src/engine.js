@@ -7,7 +7,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { buildBody, rng, gauss, randDir, K, BRAIN_C } from './shapes.js';
-import { layout } from './layouts.js';
+import { layout, FORMS } from './layouts.js';
 import { THEMES, hexToRgb, ramp, lerp3 } from './themes.js';
 
 const STAGGER = 0.5;
@@ -503,6 +503,34 @@ export class BrainEngine {
     this.camAnim = null;
     this.flyCamera(first.camera, 3.6);
     this.writeLinkTargets();
+    this.warmUp();
+  }
+
+  // After the intro, quietly precompute every form's layout and compile the Galaxy
+  // shaders, one piece per idle moment, so the first switch to a form doesn't stall.
+  warmUp() {
+    clearTimeout(this.warmTimer);
+    const idle = window.requestIdleCallback || ((f) => setTimeout(f, 30));
+    const jobs = FORMS.map((f) => () => this.getLayout(f.id));
+    jobs.push(() => this.warmNebula());
+    const next = () => {
+      if (!this.running || !jobs.length) return;
+      if (this.trans) { this.warmTimer = setTimeout(next, 400); return; } // never compete with a morph
+      jobs.shift()();
+      idle(next, { timeout: 1500 });
+    };
+    this.warmTimer = setTimeout(next, 4000);
+  }
+
+  warmNebula() {
+    const nb = this.neb;
+    const g = this.getLayout('galaxy');
+    for (let k = 0; k < (g.nebula?.rings.length ?? 0); k++) this.nebulaRing(k);
+    const was = nb.group.visible;
+    nb.group.visible = true;
+    this.renderer.compile(this.scene, this.camera);
+    for (const c of nb.clouds) this.renderer.initTexture?.(c.material.map);
+    nb.group.visible = was;
   }
 
   getLayout(id) {
@@ -1327,6 +1355,7 @@ export class BrainEngine {
   }
   destroy() {
     this.running = false;
+    clearTimeout(this.warmTimer);
     this.ro.disconnect();
     this.disposeGeo();
     this.controls.dispose();
