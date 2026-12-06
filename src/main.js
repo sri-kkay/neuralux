@@ -108,6 +108,7 @@ class BrainLeaf extends ItemView {
     this.registerEvent(this.app.vault.on('create', refresh));
     this.registerEvent(this.app.vault.on('delete', refresh));
     this.registerEvent(this.app.vault.on('rename', refresh));
+    this.registerEvent(this.app.metadataCache.on('changed', refresh));
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.ui?.setVisible(this.containerEl.isShown())));
   }
   async onClose() {
