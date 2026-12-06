@@ -32,8 +32,8 @@ export const SPINE_BOT = -3.85;
 export const spineZ = (y) => -0.2 + 0.09 * Math.sin((y - 0.3) * 0.9);
 
 const TORSO = [
-  [2.6, 0.2], [2.2, 0.25], [1.85, 0.38], [1.55, 0.95], [1.25, 1.48], [0.85, 1.72], [0.1, 1.7],
-  [-0.8, 1.55], [-1.7, 1.3], [-2.5, 0.98], [-3.2, 0.6], [-3.7, 0.27], [-4.0, 0.05],
+  [2.6, 0.3], [2.2, 0.34], [1.85, 0.5], [1.4, 1.08], [0.9, 1.52], [0.3, 1.82], [-0.4, 1.92],
+  [-1.1, 1.8], [-1.8, 1.45], [-2.5, 0.98], [-3.1, 0.55], [-3.6, 0.2], [-4.0, 0.03],
 ];
 export function torsoW(y) {
   const P = TORSO;
@@ -118,7 +118,7 @@ export function buildBody(seed = 7, density = 1) {
   };
 
   // spinal cord
-  for (let i = 0; i < 1100 * density; i++) {
+  for (let i = 0; i < 1800 * density; i++) {
     const y = SPINE_BOT + (SPINE_TOP - SPINE_BOT) * r();
     push(gauss(r) * 0.012, y, spineZ(y) + gauss(r) * 0.012, K.SPINE, (SPINE_TOP - y), 0.5);
   }
@@ -127,14 +127,14 @@ export function buildBody(seed = 7, density = 1) {
     const y = SPINE_TOP - 0.14 - v * 0.203;
     const z = spineZ(y);
     const sc = 0.75 + 0.55 * (v / 30);
-    for (let i = 0; i < 70 * density; i++) {
-      const a = r() * 6.283, rr = Math.sqrt(r()) * 0.075 * sc;
+    for (let i = 0; i < 95 * density; i++) {
+      const a = r() * 6.283, rr = Math.sqrt(r()) * 0.085 * sc;
       push(Math.cos(a) * rr, y + (r() - 0.5) * 0.11, z + 0.05 + Math.sin(a) * rr * 0.8, K.SPINE);
     }
     for (const s of [-1, 1]) {
-      for (let i = 0; i < 26 * density; i++) {
+      for (let i = 0; i < 36 * density; i++) {
         const t = r();
-        push(s * (0.05 + t * 0.18 * sc), y - 0.02 - t * 0.06 + gauss(r) * 0.008, z - 0.03 - t * 0.04 + gauss(r) * 0.008, K.SPINE);
+        push(s * (0.05 + t * 0.26 * sc), y - 0.02 - t * 0.06 + gauss(r) * 0.008, z - 0.03 - t * 0.04 + gauss(r) * 0.008, K.SPINE);
       }
     }
     for (let i = 0; i < 16 * density; i++) {
@@ -191,18 +191,21 @@ export function buildBody(seed = 7, density = 1) {
   }
 
   // neck strands: hang from under the brain down to the shoulders
-  for (let k = 0; k < 20; k++) {
-    const a = (k / 20) * 6.283 + r() * 0.2;
-    const p0 = [0.4 * Math.cos(a), 2.92, -0.25 + 0.36 * Math.sin(a)];
+  for (let k = 0; k < 40; k++) {
+    const a = (k / 40) * 6.283 + r() * 0.15;
+    const rad = 0.3 + r() * 0.08;
+    const p0 = [rad * Math.cos(a), 2.92, -0.22 + rad * 0.85 * Math.sin(a)];
     const th = Math.atan2(Math.cos(a), Math.sin(a));
-    const p2 = torsoPt(1.42 - r() * 0.15, th, 1);
-    const p1 = [(p0[0] + p2[0]) * 0.35, 2.15, (p0[2] + p2[2]) * 0.5 - 0.05];
+    const p3 = torsoPt(0.85 - r() * 0.3, th, 1);
+    const p1 = [p0[0] * 1.02, 2.15, p0[2]];
+    const p2 = [p0[0] * 1.15, 1.55, p0[2] * 1.1];
     const ph = r();
     let len = 0, prev = p0;
-    const n = Math.round(90 * density);
+    const n = Math.round(110 * density);
     for (let i = 0; i < n; i++) {
       const t = i / n, u = 1 - t;
-      const p = [u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0], u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1], u * u * p0[2] + 2 * u * t * p1[2] + t * t * p2[2]];
+      const b0 = u * u * u, b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t;
+      const p = [0, 1, 2].map((d) => b0 * p0[d] + b1 * p1[d] + b2 * p2[d] + b3 * p3[d]);
       len += Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]);
       prev = p;
       push(p[0] + gauss(r) * 0.006, p[1] + gauss(r) * 0.006, p[2] + gauss(r) * 0.006, K.NERVE, len, ph);
@@ -210,11 +213,11 @@ export function buildBody(seed = 7, density = 1) {
   }
 
   // faint skin, so the silhouette reads even between nerves
-  for (let i = 0; i < 3500 * density; i++) {
+  for (let i = 0; i < 6500 * density; i++) {
     let y;
     for (;;) {
       y = SPINE_BOT - 0.1 + r() * (1.9 - SPINE_BOT + 0.1);
-      if (r() < torsoW(y) / 1.75) break;
+      if (r() < torsoW(y) / 1.95) break;
     }
     const p = torsoPt(y, r() * Math.PI * 2, 1 + gauss(r) * 0.01);
     push(p[0], p[1], p[2], K.SKIN);
