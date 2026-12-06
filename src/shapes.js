@@ -29,31 +29,46 @@ const HEMI_OFF = 0.3 * BS;
 export const SPINE_TOP = 2.55;
 export const SPINE_BOT = -3.85;
 
-export const spineZ = (y) => -0.2 + 0.24 * (Math.sin((y - 0.3) * 0.9) - 0.9);
-
-const TORSO = [
-  [2.75, 0.43], [1.9, 0.46], [1.55, 0.6], [1.2, 0.95], [0.8, 1.3], [0.2, 1.64], [-0.5, 1.86],
-  [-1.15, 1.92], [-1.8, 1.78], [-2.4, 1.45], [-2.9, 1.05], [-3.3, 0.62], [-3.7, 0.34], [-4.0, 0.22],
-];
-export function torsoW(y) {
-  const P = TORSO;
-  if (y >= P[0][0]) return P[0][1];
-  if (y <= P[P.length - 1][0]) return P[P.length - 1][1];
+// Profiles traced from the reference photos (y, value). Catmull-Rom between points.
+function curve(P, y, c = 1) {
+  if (y >= P[0][0]) return P[0][c];
+  if (y <= P[P.length - 1][0]) return P[P.length - 1][c];
   let i = 0;
   while (!(y <= P[i][0] && y >= P[i + 1][0])) i++;
-  const p0 = P[Math.max(0, i - 1)][1], p1 = P[i][1], p2 = P[i + 1][1], p3 = P[Math.min(P.length - 1, i + 2)][1];
-  const t = (P[i][0] - y) / (P[i][0] - P[i + 1][0]);
-  return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
+  // cubic Hermite with spacing-aware slopes, so uneven point spacing stays smooth
+  const slope = (k) => {
+    const a = P[Math.max(0, k - 1)], b = P[Math.min(P.length - 1, k + 1)];
+    return (b[c] - a[c]) / (b[0] - a[0]);
+  };
+  const h = P[i + 1][0] - P[i][0];
+  const t = (y - P[i][0]) / h, t2 = t * t, t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * P[i][c] + (t3 - 2 * t2 + t) * h * slope(i) + (-2 * t3 + 3 * t2) * P[i + 1][c] + (t3 - t2) * h * slope(i + 1);
 }
-export const torsoD = (y) => 0.48 * torsoW(y) + 0.06;
+
+// Side view: straight neck, upper back bows backward, lower spine comes forward again.
+const SPINE_CURVE = [[2.6, 0], [1.67, 0], [0.8, -0.25], [0.01, -0.41], [-0.79, -0.52], [-1.98, -0.27], [-2.77, -0.1], [-3.9, 0.03]];
+export const spineZ = (y) => -0.2 + curve(SPINE_CURVE, y);
+
+// Front view half-width: neck column, rounded shoulders, widest low, then straight V sides to the spine's end.
+const TORSO = [
+  [2.6, 0.47], [2.2, 0.49], [1.69, 0.9], [1.35, 1.33], [0.94, 1.62], [0.52, 1.84], [-0.32, 2.12], [-1.24, 2.25],
+  [-2.0, 1.59], [-2.6, 1.07], [-3.2, 0.55], [-3.6, 0.2], [-3.9, 0.03],
+];
+export const torsoW = (y) => curve(TORSO, y);
+
+// Side view depth from the spine: [y, front (chest), back]. Chest bulges, then the front cuts in below it.
+const DEPTH = [
+  [2.6, 0.4, 0.3], [2.2, 0.42, 0.28], [1.67, 0.5, 0.3], [1.19, 1.0, 0.58], [0.8, 1.3, 0.62], [0.01, 1.62, 0.58], [-0.79, 1.58, 0.52],
+  [-1.27, 1.13, 0.52], [-1.58, 0.86, 0.55], [-1.98, 0.58, 0.52], [-2.77, 0.28, 0.41], [-3.55, 0.07, 0.14], [-3.9, 0.02, 0.04],
+];
 // how solid the body is at height y: fades out toward the bottom, the spine carries on alone
-export const torsoFade = (y) => { const t = Math.min(1, Math.max(0, (y + 3.75) / 2.0)); const f = t * t * (3 - 2 * t); return f * f; };
+export const torsoFade = (y) => { const t = Math.min(1, Math.max(0, (y + 3.95) / 1.6)); return t * t * (3 - 2 * t); };
 // th: 0 = chest (+z), PI = back, PI/2 = right side. rho: 0 = spine axis, 1 = skin.
 export function torsoPt(y, th, rho = 1) {
   const sz = spineZ(y);
+  const c = Math.cos(th);
   const ex = torsoW(y) * Math.sin(th);
-  const D = torsoD(y);
-  const ez = sz + D * (0.62 + Math.cos(th));
+  const ez = sz + c * curve(DEPTH, y, c >= 0 ? 1 : 2);
   return [ex * rho, y, sz + (ez - sz) * rho];
 }
 
@@ -222,7 +237,7 @@ export function buildBody(seed = 7, density = 1) {
     let y;
     for (;;) {
       y = SPINE_BOT + r() * (1.75 - SPINE_BOT);
-      if (r() < (torsoW(y) / 2.0) * torsoFade(y)) break;
+      if (r() < (torsoW(y) / 2.3) * torsoFade(y)) break;
     }
     const p = torsoPt(y, r() * Math.PI * 2, 1 + gauss(r) * 0.01);
     push(p[0], p[1], p[2], K.SKIN);
