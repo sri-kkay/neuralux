@@ -468,25 +468,77 @@ function radial(ctx) {
   return { pos, anchors, camera: { target: [0, 0, 0], dist: R1 * 3.4 + 2, polar: 1.5, azimuth: 0 }, linkAlpha: 0.28, faceCamera: true };
 }
 
+// Galaxy is Nebula: a bright core, one tilted orbit ring per group, every note a
+// star on its ring, and the ring's most-linked note sitting under its label.
+// Built in Nebula's own units, then scaled down to Brain View's.
+const hashStr = (t) => {
+  let h = 2166136261;
+  for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619);
+  return h >>> 0;
+};
+// Euler XYZ with y = 0, as Nebula applies it (z first, then x).
+const tilt = (x, y, z, ex, ez) => {
+  const cz = Math.cos(ez), sz = Math.sin(ez), cx = Math.cos(ex), sx = Math.sin(ex);
+  const x1 = x * cz - y * sz, y1 = x * sz + y * cz;
+  return [x1, y1 * cx - z * sx, y1 * sx + z * cx];
+};
+
 function galaxy(ctx) {
-  const { N, notes, spread, timeRank } = ctx;
-  const np = new Float32Array(N * 3);
-  const r = rng(81);
-  const order = [...notes.keys()].sort((a, b) => timeRank[a] - timeRank[b]);
-  const S = 1 + spread * 0.9;
-  order.forEach((i, j) => {
-    const t = (j + 0.5) / N;
-    const arm = j % 3;
-    const rad = (0.3 + 4.3 * Math.pow(t, 0.75)) * S;
-    const th = (arm * Math.PI * 2) / 3 + rad / S * 1.3 + gauss(r) * 0.11;
-    const wob = gauss(r) * 0.12 * (0.4 + t);
-    set3(np, i, Math.cos(th) * (rad + wob), gauss(r) * 0.1 * (1 - 0.6 * t), Math.sin(th) * (rad + wob));
+  const { N, notes, groups, spread, dustOf } = ctx;
+  let M = 28;
+  const rings = groups.map((g, it) => {
+    const mt = 1 + Math.sqrt(g.notes.length) * 0.42;
+    M += 5 + mt * 1.1;
+    const R = M;
+    M += mt * 1.1;
+    const ex = (it % 2 ? 1 : -1) * (0.16 + 0.07 * (it % 5)) * 0.5;
+    const ez = (0.11 * (it % 7) - 0.25) * 0.5;
+    return { key: g.key, R, mt, ex, ez, slot: it * 2.39996, g };
   });
+  const S = (5.6 * (1 + spread * 0.9)) / Math.max(M, 1);
   const pos = new Float32Array(ctx.P * 3);
-  writePuffs(ctx, pos, np, (d) => Math.min(0.34, 0.12 + 0.032 * Math.sqrt(d)));
-  const first = order[0];
-  const anchors = first === undefined ? [] : [{ text: 'first note', tick: true, pos: [np[first * 3], np[first * 3 + 1] + 0.25, np[first * 3 + 2]] }];
-  return { pos, anchors, camera: { target: [0, 0, 0], dist: 13.5 * S, polar: 0.95 }, linkAlpha: 0.38 };
+  const r = rng(81);
+  const anchors = [];
+  for (const ring of rings) {
+    const { R, mt, ex, ez, g } = ring;
+    const nr = rng(hashStr(ring.key));
+    let hub = g.notes[0];
+    for (const i of g.notes) if (notes[i].deg > notes[hub].deg) hub = i;
+    g.notes.forEach((i, me) => {
+      let ang, rad, y;
+      if (i === hub) {
+        ang = ring.slot;
+        rad = R;
+        y = 0;
+        nr(); nr(); nr();
+      } else {
+        ang = (me / g.notes.length) * Math.PI * 2 + (nr() - 0.5) * 0.35;
+        rad = R + (nr() - 0.5) * mt * 2;
+        y = (nr() - 0.5) * mt * 0.7;
+      }
+      const p = tilt(Math.cos(ang) * rad * S, y * S, Math.sin(ang) * rad * S, ex, ez);
+      set3(pos, i, ...p);
+      set3(pos, N + i, p[0] + gauss(r) * 0.02, p[1] + gauss(r) * 0.02, p[2] + gauss(r) * 0.02);
+      // star dust: a soft glow on the star, the rest strewn along its ring
+      const [s0, n] = dustOf[i];
+      const rr = Math.min(0.3, 0.1 + 0.03 * Math.sqrt(notes[i].deg));
+      for (let k = 0; k < n; k++) {
+        if (k % 5 < 2) {
+          const d = randDir(r), q = rr * Math.abs(gauss(r)) * 0.5;
+          set3(pos, s0 + k, p[0] + d[0] * q, p[1] + d[1] * q, p[2] + d[2] * q);
+        } else {
+          const a2 = ang + gauss(r) * 0.22;
+          const r2 = R + gauss(r) * mt * 0.45;
+          set3(pos, s0 + k, ...tilt(Math.cos(a2) * r2 * S, gauss(r) * mt * 0.16 * S, Math.sin(a2) * r2 * S, ex, ez));
+        }
+      }
+    });
+    const hp = tilt(Math.cos(ring.slot) * R * S, 0, Math.sin(ring.slot) * R * S, ex, ez);
+    anchors.push({ text: ring.key, group: ring.key, pos: [hp[0], hp[1] + 0.16, hp[2]] });
+  }
+  writeBody(ctx, pos, true);
+  const nebula = { M: M * S, core: 16 * Math.max(12, M * 0.085) * S, rings: rings.map((q) => ({ key: q.key, R: q.R * S, ex: q.ex, ez: q.ez })) };
+  return { pos, anchors, camera: { target: [0, 0, 0], dist: M * S * 2.2, polar: 1.17 }, linkAlpha: 0.3, nebula };
 }
 
 const FNS = { brain, clusters, timeline, blocks, orbs, year, radial, galaxy };

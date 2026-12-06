@@ -17,11 +17,18 @@ const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const smooth = (t) => t * t * (3 - 2 * t);
 
 const COMMON_GLSL = /* glsl */ `
-uniform float uMix, uTime, uColorMix, uFocus, uBright;
+uniform float uMix, uTime, uColorMix, uFocus, uBright, uCurve;
 uniform sampler2D uState; uniform vec2 uStateSize;
 float easeIO(float t){ return t < 0.5 ? 4.0*t*t*t : 1.0 - pow(-2.0*t + 2.0, 3.0) / 2.0; }
 float progress(float delay){ return easeIO(clamp((uMix - delay * ${STAGGER.toFixed(2)}) / ${(1 - STAGGER).toFixed(2)}, 0.0, 1.0)); }
 vec3 flyOff(float ph, float e){ return sin(e * 3.14159265) * vec3(sin(ph*40.0), cos(ph*31.0), sin(ph*17.0)) * ${FLY.toFixed(2)}; }
+// Galaxy (Nebula) bends links into arcs that bow away from the centre; uCurve = 0 keeps them straight.
+vec3 curveAt(vec3 p1, vec3 p2, float t){
+  vec3 m = (p1 + p2) * 0.5; float r = length(m);
+  vec3 d = r < 0.001 ? vec3(0.0, 1.0, 0.0) : m / r; d.y += 0.35;
+  vec3 c = m + normalize(d) * length(p2 - p1) * 0.28 * uCurve;
+  float u = 1.0 - t; return u * u * p1 + 2.0 * t * u * c + t * t * p2;
+}
 vec4 noteState(float idx){
   if (idx < 0.0) return vec4(0.0, 1.0, 0.0, 0.0);
   vec2 uv = vec2((mod(idx, uStateSize.x) + 0.5) / uStateSize.x, (floor(idx / uStateSize.x) + 0.5) / uStateSize.y);
@@ -100,16 +107,19 @@ void main(){
 const LINE_VERT = /* glsl */ `
 ${COMMON_GLSL}
 uniform float uLinkAlpha;
-attribute vec3 posA; attribute vec3 posB; attribute vec3 colA; attribute vec3 colB;
-attribute vec2 seed2; attribute vec2 ends;
+attribute vec3 aA; attribute vec3 aB; attribute vec3 bA; attribute vec3 bB;
+attribute vec3 caA; attribute vec3 caB; attribute vec3 cbA; attribute vec3 cbB;
+attribute vec4 dd; attribute vec2 ends; attribute float lt;
 varying vec3 vColor; varying float vAlpha;
 void main(){
-  float e = progress(seed2.x);
-  vec3 p = mix(posA, posB, e) + flyOff(seed2.y, e);
+  float e1 = progress(dd.x), e2 = progress(dd.y);
+  vec3 p1 = mix(aA, aB, e1) + flyOff(dd.z, e1);
+  vec3 p2 = mix(bA, bB, e2) + flyOff(dd.w, e2);
+  vec3 p = curveAt(p1, p2, lt);
   vec4 s1 = noteState(ends.x), s2 = noteState(ends.y);
   float hl = min(s1.r, s2.r) * uFocus;
   vAlpha = (uLinkAlpha * 1.5 * mix(1.0, 0.25, uFocus) + hl * 1.6) * s1.g * s2.g * uBright;
-  vColor = mix(colA, colB, uColorMix);
+  vColor = mix(mix(caA, caB, uColorMix), mix(cbA, cbB, uColorMix), lt);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`;
 const LINE_FRAG = /* glsl */ `
@@ -127,7 +137,7 @@ void main(){
   vec3 p1 = mix(aA, aB, e1) + flyOff(dd.z, e1);
   vec3 p2 = mix(bA, bB, e2) + flyOff(dd.w, e2);
   float u = fract(uTime * sp.y + sp.x);
-  vec3 p = mix(p1, p2, u);
+  vec3 p = curveAt(p1, p2, u);
   vec4 s1 = noteState(ends.x), s2 = noteState(ends.y);
   float hl = min(s1.r, s2.r) * uFocus;
   float a = (uLinkAlpha * 2.2 * mix(1.0, 0.2, uFocus) + hl * 1.4) * sin(u * 3.14159) * s1.g * s2.g;
@@ -161,6 +171,92 @@ const STAR_FRAG = /* glsl */ `
 varying float vA; varying vec3 vC;
 void main(){ vec2 c = gl_PointCoord*2.0-1.0; float d2 = dot(c,c); if (d2>1.0) discard; gl_FragColor = vec4(vC * exp(-d2*4.0) * vA, 1.0); }`;
 
+// ---- Nebula (the Galaxy form) --------------------------------------------
+// Ported from the Nebula plugin with its default settings: the glaring core
+// star, one orbit ring per group with a comet running round it, and faint
+// nebula clouds. Colours come from the Brain View theme.
+const CORE_VERT = 'varying vec2 vUv; void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+const CORE_FRAG = /* glsl */ `
+  uniform vec3 uColor; uniform float uTime, uOp; varying vec2 vUv;
+  float h1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+  // value noise around the circle: x in [0,1), N cells, wraps seamlessly
+  float ring(float x, float N, float seed) {
+    float f = x * N, i = floor(f), t = fract(f); t = t * t * (3.0 - 2.0 * t);
+    return mix(h1(mod(i, N) + seed), h1(mod(i + 1.0, N) + seed), t);
+  }
+  float spike(vec2 p, vec2 d, float len, float width) {
+    float along = abs(dot(p, d)), across = abs(p.x * d.y - p.y * d.x);
+    return exp(-across / (width * (1.0 + along * 6.0))) * exp(-along / len);
+  }
+  float h2(vec2 q) { q = mod(q, 1024.0); return fract(sin(dot(q, vec2(12.9898, 78.233))) * 43758.5453); }
+  float n2(vec2 q) { vec2 i = floor(q), f = fract(q); f = f * f * (3.0 - 2.0 * f);
+    float a = h2(i), b = h2(i + vec2(1.0, 0.0)), c = h2(i + vec2(0.0, 1.0)), d = h2(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
+  void main() {
+    vec2 p = vUv; float r = length(p);
+    float x = atan(p.y, p.x) / 6.2831853 + 0.5;
+    vec3 white = vec3(1.0), tint = mix(uColor, white, 0.45);
+    float drift = uTime * 0.035;
+    // lopsided glow: real glare is never a perfect circle
+    float lop = 0.6 + 0.8 * ring(x + drift * 0.05, 7.0, 5.0) * ring(x - drift * 0.04, 3.0, 9.0);
+    float core = exp(-r * r / 0.00003) * 3.2;
+    float glare = (0.0012 / (0.0012 + r * r) * 0.5 + exp(-r * 9.0) * 0.035) * mix(1.0, lop, smoothstep(0.01, 0.06, r));
+    // every streak gets its own length, and a few rare ones run far, so the outline is jagged instead of round
+    float lenA = mix(0.025, 0.11, pow(ring(x, 97.0, 11.0), 1.6)) + pow(ring(x + drift * 0.1, 41.0, 23.0), 9.0) * 0.45;
+    float lenB = mix(0.02, 0.07, ring(x, 53.0, 31.0));
+    float fine = pow(ring(x + drift * 0.3, 360.0, 1.0) * ring(x - drift * 0.2, 211.0, 7.0), 3.0) * 3.2;
+    float hair = pow(ring(x - drift * 0.25, 720.0, 13.0), 10.0) * 2.0;           // single-pixel hairs
+    float soft = pow(ring(x - drift * 0.15, 64.0, 3.0), 2.5);
+    float streaks = (fine * exp(-r / lenA) + hair * exp(-r / (lenA * 1.4)) + soft * exp(-r / lenB) * 0.5)
+                  * smoothstep(0.0, 0.015, r) * (0.85 + 0.15 * sin(uTime * 1.7));
+    // streaks disperse like a prism: bluish near the core, warm toward the tips
+    vec3 spec = mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.82, 0.62), smoothstep(0.02, 0.2, r));
+    vec3 scol = mix(spec, tint, 0.45);
+    // diffraction speckle grain close to the core
+    float speck = pow(n2(vec2(x * 1400.0, r * 160.0 - uTime * 0.6)), 7.0) * exp(-r * 20.0) * smoothstep(0.004, 0.02, r) * 0.7;   // polar, so grains stretch along the rays
+    vec3 halo = vec3(exp(-pow((r - 0.135) / 0.012, 2.0)), exp(-pow((r - 0.128) / 0.012, 2.0)), exp(-pow((r - 0.121) / 0.012, 2.0))) * 0.035 * lop;
+    float sp = spike(p, vec2(0.0, 1.0), 0.06, 0.0012) + spike(p, vec2(1.0, 0.0), 0.06, 0.0012)
+             + 0.35 * (spike(p, vec2(0.7071, 0.7071), 0.03, 0.001) + spike(p, vec2(0.7071, -0.7071), 0.03, 0.001));
+    vec3 col = white * core + tint * glare + scol * streaks * 0.36 + mix(white, tint, smoothstep(0.0, 0.25, r)) * sp * 0.6 + white * speck + halo;
+    gl_FragColor = vec4(col * smoothstep(1.0, 0.75, r) * uOp, 1.0);
+  }`;
+const RING_PTS = 220;
+const COMET_LEN = 34;
+
+function cloudTex(seed) {
+  const S = 192, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const x = c.getContext('2d'), img = x.createImageData(S, S), r = rng(seed), o = 32;
+  const l = Array.from({ length: o * o }, r);
+  const at = (p, q) => l[((q % o) + o) % o * o + ((p % o) + o) % o];
+  const noise = (p, q) => {
+    const y = Math.floor(p), f = Math.floor(q), d = p - y, E = q - f, A = d * d * (3 - 2 * d), M = E * E * (3 - 2 * E);
+    return (at(y, f) * (1 - A) + at(y + 1, f) * A) * (1 - M) + (at(y, f + 1) * (1 - A) + at(y + 1, f + 1) * A) * M;
+  };
+  const m = r() * 100, h = r() * 100;
+  for (let p = 0; p < S; p++) for (let q = 0; q < S; q++) {
+    let y = 0, f = 0.5, d = 3.2 / S;
+    for (let k = 0; k < 5; k++) { y += f * noise(m + q * d, h + p * d); d *= 2.05; f *= 0.5; }
+    const E = q / S - 0.5, A = p / S - 0.5, M = Math.sqrt(E * E + A * A) * 2;
+    const b = Math.min(1, Math.max(0, (y - 0.33) * 2.4)) * Math.pow(Math.max(0, 1 - M), 1.8);
+    const C = (p * S + q) * 4;
+    img.data[C] = img.data[C + 1] = img.data[C + 2] = 255;
+    img.data[C + 3] = b * 255;
+  }
+  x.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const ringPoint = (R, ex, ez, a, out, o) => {
+  const x = Math.cos(a) * R, z = Math.sin(a) * R;
+  const cz = Math.cos(ez), sz = Math.sin(ez), cx = Math.cos(ex), sx = Math.sin(ex);
+  const x1 = x * cz, y1 = x * sz;
+  out[o] = x1;
+  out[o + 1] = y1 * cx - z * sx;
+  out[o + 2] = y1 * sx + z * cx;
+};
+
 export class BrainEngine {
   constructor(root, settings, hooks = {}) {
     this.root = root;
@@ -190,7 +286,7 @@ export class BrainEngine {
       uMix: { value: 0 }, uTime: { value: 0 }, uColorMix: { value: 1 }, uFocus: { value: 0 }, uBright: { value: 1 },
       uState: { value: null }, uStateSize: { value: new THREE.Vector2(1, 1) },
       uPx: { value: 1 }, uSize: { value: 1 }, uBodyVis: { value: 1 }, uNotesVis: { value: 1 }, uDust: { value: 1 }, uGlow: { value: 1 },
-      uLinkAlpha: { value: 0.05 },
+      uLinkAlpha: { value: 0.05 }, uCurve: { value: 0 },
     };
 
     // background + stars
@@ -222,6 +318,8 @@ export class BrainEngine {
       this.stars.frustumCulled = false;
       this.scene.add(this.stars);
     }
+
+    this.initNebula();
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -392,6 +490,7 @@ export class BrainEngine {
     this.colorAnim = { t0: this.t, dur: 2.6 };
     this.attr.colA.needsUpdate = this.attr.colB.needsUpdate = true;
     this.writeLinkColors();
+    this.neb.dirty = true;
 
     // intro morph into the brain
     const first = this.getLayout(this.s.form);
@@ -429,15 +528,24 @@ export class BrainEngine {
   buildLinks() {
     const L = this.d.links;
     const n = L.length;
-    const mk = (size) => new THREE.BufferAttribute(new Float32Array(n * 2 * size), size);
-    const g = new THREE.BufferGeometry();
-    this.lAttr = { posA: mk(3), posB: mk(3), colA: mk(3), colB: mk(3), seed2: mk(2), ends: mk(2) };
+    // One instance per link, drawn as LSEG short segments so it can bend into an arc.
+    const LSEG = 10;
+    const lt = new Float32Array(LSEG * 2);
+    for (let q = 0; q < LSEG; q++) {
+      lt[q * 2] = q / LSEG;
+      lt[q * 2 + 1] = (q + 1) / LSEG;
+    }
+    const mk = (size) => new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, n) * size), size);
+    const g = new THREE.InstancedBufferGeometry();
+    g.instanceCount = n;
+    this.lAttr = { aA: mk(3), aB: mk(3), bA: mk(3), bB: mk(3), caA: mk(3), caB: mk(3), cbA: mk(3), cbB: mk(3), dd: mk(4), ends: mk(2) };
     L.forEach(([a, b], k) => {
-      this.lAttr.seed2.array.set([this.seed[a * 4], this.seed[a * 4 + 1], this.seed[b * 4], this.seed[b * 4 + 1]], k * 4);
-      this.lAttr.ends.array.set([a, b, b, a], k * 4);
+      this.lAttr.dd.array.set([this.seed[a * 4], this.seed[b * 4], this.seed[a * 4 + 1], this.seed[b * 4 + 1]], k * 4);
+      this.lAttr.ends.array.set([a, b], k * 2);
     });
     for (const [k, v] of Object.entries(this.lAttr)) g.setAttribute(k, v);
-    g.setAttribute('position', this.lAttr.posB);
+    g.setAttribute('lt', new THREE.BufferAttribute(lt, 1));
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(LSEG * 2 * 3), 3));
     this.lines = new THREE.LineSegments(g, new THREE.ShaderMaterial({ uniforms: this.uni, vertexShader: LINE_VERT, fragmentShader: LINE_FRAG, ...additive() }));
     this.lines.frustumCulled = false;
     this.scene.add(this.lines);
@@ -467,13 +575,12 @@ export class BrainEngine {
     const A = this.A.pos, B = this.Bl.pos;
     const la = this.lAttr;
     this.d.links.forEach(([a, b], k) => {
-      for (const [v, i] of [[0, a], [1, b]]) {
-        const o = (k * 2 + v) * 3;
-        la.posA.array.set(A.subarray(i * 3, i * 3 + 3), o);
-        la.posB.array.set(B.subarray(i * 3, i * 3 + 3), o);
-      }
+      la.aA.array.set(A.subarray(a * 3, a * 3 + 3), k * 3);
+      la.aB.array.set(B.subarray(a * 3, a * 3 + 3), k * 3);
+      la.bA.array.set(A.subarray(b * 3, b * 3 + 3), k * 3);
+      la.bB.array.set(B.subarray(b * 3, b * 3 + 3), k * 3);
     });
-    la.posA.needsUpdate = la.posB.needsUpdate = true;
+    la.aA.needsUpdate = la.aB.needsUpdate = la.bA.needsUpdate = la.bB.needsUpdate = true;
     const pa = this.pAttr;
     this.pulseLinks.forEach(([x, y], k) => {
       pa.aA.array.set(A.subarray(x * 3, x * 3 + 3), k * 3);
@@ -488,17 +595,16 @@ export class BrainEngine {
     const ca = this.attr.colA.array, cb = this.attr.colB.array;
     const la = this.lAttr, pa = this.pAttr;
     this.d.links.forEach(([a, b], k) => {
-      for (const [v, i] of [[0, a], [1, b]]) {
-        const o = (k * 2 + v) * 3;
-        la.colA.array.set(ca.subarray(i * 3, i * 3 + 3), o);
-        la.colB.array.set(cb.subarray(i * 3, i * 3 + 3), o);
-      }
+      la.caA.array.set(ca.subarray(a * 3, a * 3 + 3), k * 3);
+      la.caB.array.set(cb.subarray(a * 3, a * 3 + 3), k * 3);
+      la.cbA.array.set(ca.subarray(b * 3, b * 3 + 3), k * 3);
+      la.cbB.array.set(cb.subarray(b * 3, b * 3 + 3), k * 3);
     });
     this.pulseLinks.forEach(([x, y], k) => {
       pa.c1.array.set(cb.subarray(x * 3, x * 3 + 3), k * 3);
       pa.c2.array.set(cb.subarray(y * 3, y * 3 + 3), k * 3);
     });
-    la.colA.needsUpdate = la.colB.needsUpdate = pa.c1.needsUpdate = pa.c2.needsUpdate = true;
+    la.caA.needsUpdate = la.caB.needsUpdate = la.cbA.needsUpdate = la.cbB.needsUpdate = pa.c1.needsUpdate = pa.c2.needsUpdate = true;
   }
 
   // ---- colours ------------------------------------------------------------
@@ -574,6 +680,7 @@ export class BrainEngine {
     this.colorAnim = { t0: this.t, dur };
     this.attr.colA.needsUpdate = this.attr.colB.needsUpdate = true;
     this.writeLinkColors();
+    this.neb.dirty = true;
   }
 
   applyTheme(instant) {
@@ -582,7 +689,141 @@ export class BrainEngine {
     if (instant || !this.themeCur) this.themeCur = JSON.parse(JSON.stringify(this.themeTarget));
     this.root.style.setProperty('--bv-accent', th.accent);
     this.root.dataset.theme = this.s.theme;
+    this.neb.dirty = true;
     this.recolor(1.1);
+  }
+
+  // ---- nebula (galaxy form) -----------------------------------------------
+  initNebula() {
+    const nb = (this.neb = { group: new THREE.Group(), rings: [], ringCol: new Map(), dirty: true, sig: '' });
+    this.scene.add(nb.group);
+    nb.coreU = { uColor: { value: new THREE.Color() }, uTime: this.uni.uTime, uOp: { value: 0 } };
+    nb.core = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ vertexShader: CORE_VERT, fragmentShader: CORE_FRAG, uniforms: nb.coreU, ...additive() }));
+    nb.core.frustumCulled = false;
+    nb.core.renderOrder = 10;
+    nb.group.add(nb.core);
+    const tex = [17, 18, 19].map(cloudTex);
+    const r = rng(29);
+    nb.clouds = [];
+    for (let k = 0; k < 7; k++) {
+      const m = new THREE.SpriteMaterial({ map: tex[k % 3], transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, opacity: 0, rotation: r() * 6.283 });
+      const sp = new THREE.Sprite(m);
+      sp.renderOrder = -1;
+      sp.frustumCulled = false;
+      sp.userData = { a: (k / 7) * 6.283 + r() * 0.6, rk: 1.05 + r() * 0.9, yk: r() - 0.5, sk: 1.3 + r() * 1.1, hue: [0, 0.07, 0.14][k % 3], spin: (r() - 0.5) * 0.03, op: 0.04 + r() * 0.04 };
+      nb.group.add(sp);
+      nb.clouds.push(sp);
+    }
+    nb.accent = new THREE.Color();
+    nb.group.visible = false;
+  }
+
+  // One ring object (orbit line + comet) per group, made on demand.
+  nebulaRing(k) {
+    const nb = this.neb;
+    while (nb.rings.length <= k) {
+      const i = nb.rings.length;
+      const lg = new THREE.BufferGeometry();
+      lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(RING_PTS * 3), 3));
+      const line = new THREE.LineLoop(lg, new THREE.LineBasicMaterial({ transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }));
+      const cg = new THREE.BufferGeometry();
+      cg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(COMET_LEN * 3), 3));
+      cg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(COMET_LEN * 3), 3));
+      const comet = new THREE.Line(cg, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }));
+      line.frustumCulled = comet.frustumCulled = false;
+      nb.group.add(line, comet);
+      const r = rng(100 + i);
+      nb.rings.push({ line, comet, pts: lg.attributes.position.array, ph: r(), sp: (0.025 + r() * 0.05) * (r() < 0.5 ? -1 : 1), col: null, sig: '' });
+    }
+    return nb.rings[k];
+  }
+
+  updateNebula(dt) {
+    const nb = this.neb;
+    const la = this.A?.lay?.nebula, lb = this.Bl?.lay?.nebula;
+    const e = ease(this.uni.uMix.value);
+    const w = this.d ? (la ? 1 : 0) + ((lb ? 1 : 0) - (la ? 1 : 0)) * e : 0;
+    this.uni.uCurve.value = w;
+    nb.group.visible = w > 0.002;
+    if (!nb.group.visible) return;
+    // rings glide between two galaxy layouts (spread changes); otherwise use the one showing
+    let src = lb || la;
+    if (la && lb && la !== lb && la.rings.length === lb.rings.length && la.rings.every((q, i) => q.key === lb.rings[i].key)) {
+      const L = (x, y) => x + (y - x) * e;
+      src = { M: L(la.M, lb.M), core: L(la.core, lb.core), rings: la.rings.map((q, i) => ({ key: q.key, R: L(q.R, lb.rings[i].R), ex: L(q.ex, lb.rings[i].ex), ez: L(q.ez, lb.rings[i].ez) })) };
+    }
+    const kc = 1 - Math.exp(-dt * 3);
+    if (nb.dirty) {
+      nb.dirty = false;
+      const th = THEMES[this.s.theme];
+      const first = !nb.accentT;
+      nb.accentT = new THREE.Color().setRGB(...hexToRgb(th.accent), THREE.SRGBColorSpace);
+      if (first) nb.accent.copy(nb.accentT);
+      for (const [key, c] of nb.ringCol) c.t = this.nebulaSoft(key);
+    }
+    nb.accent.lerp(nb.accentT, kc);
+    const dim = (1 - 0.8 * this.uni.uFocus.value) * this.uni.uBright.value;
+    const t = this.t;
+
+    // core star: always faces the camera
+    nb.core.quaternion.copy(this.camera.quaternion);
+    nb.core.scale.setScalar(src.core * (1 + Math.sin(t * 1.3) * 0.012));
+    nb.coreU.uColor.value.copy(nb.accent);
+    nb.coreU.uOp.value = w * this.uni.uBright.value;
+
+    // clouds, tinted from the theme accent the way Nebula tints from its colour
+    const hsl = {};
+    nb.accent.getHSL(hsl);
+    for (const c of nb.clouds) {
+      const u = c.userData, M = src.M;
+      c.position.set(Math.cos(u.a) * M * u.rk, u.yk * M * 0.9, Math.sin(u.a) * M * u.rk);
+      c.scale.setScalar(M * u.sk);
+      c.material.rotation += u.spin * dt;
+      c.material.color.setHSL((hsl.h + u.hue + 1) % 1, hsl.s * 0.7, Math.min(0.4, hsl.l * 0.6 + 0.05) * (0.35 + 0.65 * hsl.s));
+      c.material.opacity = u.op * w;
+    }
+
+    // rings + comets
+    src.rings.forEach((q, k) => {
+      const ring = this.nebulaRing(k);
+      ring.line.visible = ring.comet.visible = true;
+      const sig = `${q.R.toFixed(4)}|${q.ex.toFixed(4)}|${q.ez.toFixed(4)}`;
+      if (ring.sig !== sig) {
+        ring.sig = sig;
+        for (let p = 0; p < RING_PTS; p++) ringPoint(q.R, q.ex, q.ez, (p / RING_PTS) * Math.PI * 2, ring.pts, p * 3);
+        ring.line.geometry.attributes.position.needsUpdate = true;
+      }
+      let rc = nb.ringCol.get(q.key);
+      if (!rc) {
+        const c = this.nebulaSoft(q.key);
+        rc = { c: c.clone(), t: c };
+        nb.ringCol.set(q.key, rc);
+      }
+      rc.c.lerp(rc.t, kc);
+      ring.line.material.color.copy(rc.c);
+      ring.line.material.opacity = 0.2 * w * dim;
+      ring.ph = (ring.ph + ring.sp * dt + 1) % 1;
+      const head = Math.floor(ring.ph * RING_PTS), dir = ring.sp > 0 ? 1 : -1;
+      const cp = ring.comet.geometry.attributes.position.array, cc = ring.comet.geometry.attributes.color.array;
+      for (let m = 0; m < COMET_LEN; m++) {
+        const j = (((head - m * dir) % RING_PTS) + RING_PTS) % RING_PTS;
+        cp[m * 3] = ring.pts[j * 3];
+        cp[m * 3 + 1] = ring.pts[j * 3 + 1];
+        cp[m * 3 + 2] = ring.pts[j * 3 + 2];
+        const b = Math.pow(1 - m / COMET_LEN, 2) * 1.3 * w * dim, hd = m < 2 ? 0.5 * w * dim : 0;
+        cc[m * 3] = Math.min(1, rc.c.r * b + hd);
+        cc[m * 3 + 1] = Math.min(1, rc.c.g * b + hd);
+        cc[m * 3 + 2] = Math.min(1, rc.c.b * b + hd);
+      }
+      ring.comet.geometry.attributes.position.needsUpdate = ring.comet.geometry.attributes.color.needsUpdate = true;
+    });
+    for (let k = src.rings.length; k < nb.rings.length; k++) nb.rings[k].line.visible = nb.rings[k].comet.visible = false;
+  }
+  // Nebula's ring colour: near-white with a soft tint of the group's colour.
+  nebulaSoft(key) {
+    const g = this.d ? this.groupColor(key) : [1, 1, 1];
+    const c = new THREE.Color().setRGB(g[0], g[1], g[2], THREE.SRGBColorSpace);
+    return new THREE.Color(1, 1, 1).lerp(c, 0.3);
   }
 
   // ---- morphing -----------------------------------------------------------
@@ -859,6 +1100,7 @@ export class BrainEngine {
     this.updateOrbs();
     this.updateHover();
     this.updateState(dt);
+    this.updateNebula(dt);
     this.composer.render();
     this.updateLabels();
   }
