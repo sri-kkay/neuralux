@@ -19,7 +19,10 @@ const notes = rel.map((p, i) => {
   if (!area && areaNames.has(base)) area = base;
   const st = fs.statSync(path.join(root, p));
   const c = Date.parse((fm.match(/^created:\s*(.+)$/m) || [])[1]);
-  return { name: base, path: p, area: area || 'Core', folder: p.includes('/') ? pretty(p.split('/')[0]) : 'Root', time: isNaN(c) ? st.birthtimeMs : c + (st.birthtimeMs % 86400000) };
+  const tl = (fm.match(/^tags:\s*\[(.*)\]\s*$/m) || [])[1];
+  const body = raw[i].replace(/^---\n[\s\S]*?\n---\n?/, '');
+  const tags = [...new Set([...(tl ? tl.split(',').map((x) => x.trim().replace(/^#/, '')).filter(Boolean) : []), ...[...body.matchAll(/(?:^|\s)#([A-Za-z][\w/-]*)/g)].map((m) => m[1])])];
+  return { name: base, path: p, area: area || 'Core', folder: p.includes('/') ? pretty(p.split('/')[0]) : 'Root', time: isNaN(c) ? st.birthtimeMs : c + (st.birthtimeMs % 86400000), mtime: st.mtimeMs, tags, excerpt: body.slice(0, 600) };
 });
 const links = [];
 raw.forEach((t, i) => { for (const m of t.matchAll(/\[\[([^\]|#]+)/g)) { const j = byName.get(path.basename(m[1].trim()).toLowerCase()); if (j !== undefined) links.push([i, j]); } });

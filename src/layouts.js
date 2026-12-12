@@ -1,6 +1,7 @@
 // Every form returns a target position for every particle, plus label anchors
 // and a preferred camera. The engine morphs between any two of these.
 import { rng, gauss, randDir, sampleBrain, BRAIN_C, SPINE_TOP, SPINE_BOT, spineZ } from './shapes.js';
+import { makeShape } from './custom.js';
 
 export const FORMS = [
   { id: 'brain', name: 'Brain' },
@@ -11,6 +12,7 @@ export const FORMS = [
   { id: 'year', name: 'Year' },
   { id: 'radial', name: 'Radial' },
   { id: 'galaxy', name: 'Galaxy' },
+  { id: 'shape', name: 'Shape' },
 ];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -138,10 +140,10 @@ function groupLinkMatrix(ctx, groups) {
 
 // ---- forms ---------------------------------------------------------------
 
-function brain(ctx) {
-  const { N, notes, P, dustOf, areas, timeRank } = ctx;
-  const pos = new Float32Array(P * 3);
-  const r = rng(11);
+// Split a shape into one region per area (sized by how much each area holds),
+// then hand each note and its dust points from its area's region.
+function fillRegions(ctx, sample, r) {
+  const { N, notes, dustOf, areas } = ctx;
   const A = areas.length;
   const areaOf = notes.map((n) => n.areaIdx);
   const need = new Float64Array(A);
@@ -150,7 +152,7 @@ function brain(ctx) {
   const M = Math.ceil(total * 1.1) + A * 30;
   const cand = new Float32Array(M * 3);
   for (let m = 0; m < M; m++) {
-    const q = sampleBrain(r);
+    const q = sample(r);
     cand[m * 3] = q[0];
     cand[m * 3 + 1] = q[1];
     cand[m * 3 + 2] = q[2];
@@ -183,9 +185,8 @@ function brain(ctx) {
     cx[a * 3 + 1] = cand[c * 3 + 1];
     cx[a * 3 + 2] = cand[c * 3 + 2];
   });
-  // power diagram: adjust weights until each area owns its share of the brain
+  // power diagram: adjust weights until each area owns its share of the shape
   const w = new Float32Array(A);
-  const assign = new Int32Array(M);
   const fitN = Math.min(M, 16000);
   const target = [...need].map((v) => (v / total) * fitN);
   const nearest = (m) => {
@@ -202,19 +203,46 @@ function brain(ctx) {
     for (let a = 0; a < A; a++) w[a] += 0.25 * (target[a] - cnt[a]) / Math.max(target[a], 1);
   }
   const lists = Array.from({ length: A }, () => []);
-  for (let m = 0; m < M; m++) {
-    assign[m] = nearest(m);
-    lists[assign[m]].push(m);
-  }
-  // hand region points to notes
+  for (let m = 0; m < M; m++) lists[nearest(m)].push(m);
   const cursor = new Int32Array(A);
   const take = (a) => {
     const L = lists[a];
-    if (!L.length) return sampleBrain(r);
+    if (!L.length) return sample(r);
     const m = L[cursor[a]++ % L.length];
     const j = cursor[a] > L.length ? 0.03 : 0;
     return [cand[m * 3] + gauss(r) * j, cand[m * 3 + 1] + gauss(r) * j, cand[m * 3 + 2] + gauss(r) * j];
   };
+  return { cand, lists, take, areaOf };
+}
+
+// One label per area, on the outermost point of its region as seen from `C`.
+function regionAnchors(ctx, { cand, lists }, C) {
+  const anchors = [];
+  ctx.areas.forEach((name, a) => {
+    const L = lists[a];
+    if (!L.length) return;
+    let c = [0, 0, 0];
+    const S = Math.min(L.length, 600);
+    for (let q = 0; q < S; q++) for (let d = 0; d < 3; d++) c[d] += cand[L[q] * 3 + d] / S;
+    const dir = c.map((v, d) => v - C[d]);
+    const dl = Math.hypot(...dir) || 1;
+    let bm = L[0], bd = -1e9;
+    for (let q = 0; q < S; q++) {
+      const m = L[q];
+      const v = ((cand[m * 3] - C[0]) * dir[0] + (cand[m * 3 + 1] - C[1]) * dir[1] + (cand[m * 3 + 2] - C[2]) * dir[2]) / dl;
+      if (v > bd) { bd = v; bm = m; }
+    }
+    anchors.push({ text: name, group: name, area: true, pos: [cand[bm * 3], cand[bm * 3 + 1], cand[bm * 3 + 2]], leader: true });
+  });
+  return anchors;
+}
+
+function brain(ctx) {
+  const { N, P, dustOf, timeRank } = ctx;
+  const pos = new Float32Array(P * 3);
+  const r = rng(11);
+  const reg = fillRegions(ctx, sampleBrain, r);
+  const { take, areaOf } = reg;
   const H = SPINE_TOP - SPINE_BOT - 0.5;
   for (let i = 0; i < N; i++) {
     const a = areaOf[i];
@@ -232,28 +260,38 @@ function brain(ctx) {
   }
   writeBody(ctx, pos, false);
 
-  const anchors = [];
-  areas.forEach((name, a) => {
-    const L = lists[a];
-    if (!L.length) return;
-    let c = [0, 0, 0];
-    const S = Math.min(L.length, 600);
-    for (let q = 0; q < S; q++) for (let d = 0; d < 3; d++) c[d] += cand[L[q] * 3 + d] / S;
-    const dir = c.map((v, d) => v - BRAIN_C[d]);
-    const dl = Math.hypot(...dir) || 1;
-    let bm = L[0], bd = -1e9;
-    for (let q = 0; q < S; q++) {
-      const m = L[q];
-      const v = ((cand[m * 3] - BRAIN_C[0]) * dir[0] + (cand[m * 3 + 1] - BRAIN_C[1]) * dir[1] + (cand[m * 3 + 2] - BRAIN_C[2]) * dir[2]) / dl;
-      if (v > bd) { bd = v; bm = m; }
-    }
-    anchors.push({ text: name, group: name, area: true, pos: [cand[bm * 3], cand[bm * 3 + 1], cand[bm * 3 + 2]], leader: true });
-  });
+  const anchors = regionAnchors(ctx, reg, BRAIN_C);
   if (ctx.newest) {
     anchors.push({ text: `${fmtMonth(ctx.newest)} · newest`, tick: true, side: -1, pos: [0, SPINE_TOP - 0.35, spineZ(SPINE_TOP - 0.35)] });
     anchors.push({ text: `${fmtMonth(ctx.oldest)} · oldest`, tick: true, side: 1, pos: [0, SPINE_BOT + 0.3, spineZ(SPINE_BOT + 0.3)] });
   }
   return { pos, anchors, camera: { target: [0, 0.45, 0], dist: 14.2, polar: 1.5 }, linkAlpha: 0.05, labelCenter: BRAIN_C };
+}
+
+// Your own shape (heart, DNA, your name, a logo...), split into areas like the brain.
+function shape(ctx) {
+  const { N, P, dustOf } = ctx;
+  const pos = new Float32Array(P * 3);
+  const r = rng(13);
+  const sh = ctx.shape || makeShape('heart');
+  const reg = fillRegions(ctx, sh.sample, r);
+  const { take, areaOf } = reg;
+  for (let i = 0; i < N; i++) {
+    const a = areaOf[i];
+    const o = take(a);
+    set3(pos, i, o[0], o[1], o[2]);
+    set3(pos, N + i, o[0] + gauss(r) * 0.03, o[1] + gauss(r) * 0.03, o[2] + gauss(r) * 0.03);
+    const [s, n] = dustOf[i];
+    for (let q = 0; q < n; q++) {
+      const p = take(a);
+      set3(pos, s + q, p[0], p[1], p[2]);
+    }
+  }
+  writeBody(ctx, pos, true);
+  const C = [0, 0, 0];
+  const anchors = regionAnchors(ctx, reg, C);
+  const camera = sh.flat ? { target: [0, 0, 0], dist: 11.5, polar: 1.5, azimuth: 0 } : { target: [0, 0, 0], dist: 12, polar: 1.4 };
+  return { pos, anchors, camera, linkAlpha: 0.06, labelCenter: C, faceCamera: !!sh.flat };
 }
 
 function clusters(ctx) {
@@ -541,7 +579,7 @@ function galaxy(ctx) {
   return { pos, anchors, camera: { target: [0, 0, 0], dist: M * S * 2.2, polar: 1.17 }, linkAlpha: 0.3, nebula };
 }
 
-const FNS = { brain, clusters, timeline, blocks, orbs, year, radial, galaxy };
+const FNS = { brain, clusters, timeline, blocks, orbs, year, radial, galaxy, shape };
 export function layout(id, ctx) {
   return (FNS[id] || brain)(ctx);
 }

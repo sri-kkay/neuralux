@@ -1,5 +1,5 @@
 // Obsidian entry: a "Brain View" tab that reads the vault and hands it to BrainUI.
-import { Plugin, ItemView, PluginSettingTab, Setting, TFile, debounce, MarkdownRenderer, Component, Scope } from 'obsidian';
+import { Plugin, ItemView, PluginSettingTab, Setting, TFile, debounce, MarkdownRenderer, Component, Scope, getAllTags } from 'obsidian';
 import { BrainUI, DEFAULTS } from './ui.js';
 import { prepare } from './data.js';
 
@@ -29,7 +29,9 @@ export function vaultData(app, cfg) {
     let time = f.stat.ctime;
     const c = m.created ? Date.parse(m.created) : NaN;
     if (!isNaN(c)) time = c + (f.stat.ctime % 86400000);
-    return { name: f.basename, path: f.path, area, folder: top, time };
+    const cache = app.metadataCache.getFileCache(f);
+    const tags = cache ? [...new Set((getAllTags(cache) || []).map((t) => t.replace(/^#/, '')))] : [];
+    return { name: f.basename, path: f.path, area, folder: top, time, mtime: f.stat.mtime, tags };
   });
   const links = [];
   for (const [src, dests] of Object.entries(app.metadataCache.resolvedLinks)) {
@@ -100,14 +102,33 @@ class BrainLeaf extends ItemView {
         await this.app.vault.createBinary(path, bin.buffer);
         return `Saved ${path}`;
       },
+      // Videos and big images: saved next to your other attachments.
+      saveFile: async (name, buf) => {
+        const path = await this.app.fileManager.getAvailablePathForAttachment(name);
+        await this.app.vault.createBinary(path, buf);
+        return `Saved ${path}`;
+      },
+      // Plain-text start of a note for the hover card.
+      excerpt: async (n) => {
+        const f = this.app.vault.getAbstractFileByPath(n.path);
+        if (!(f instanceof TFile)) return '';
+        let md = await this.app.vault.cachedRead(f);
+        const fp = this.app.metadataCache.getFileCache(f)?.frontmatterPosition;
+        if (fp) md = md.slice(fp.end.offset);
+        return md;
+      },
     });
     // Rebuild only when notes, links, areas or folders actually changed; plain text edits
     // used to replay the fly-in intro and interrupt whatever morph was running.
     let lastSig = null;
     const load = () => {
       const raw = vaultData(this.app, p.cfg);
-      const sig = JSON.stringify([raw.notes.map((n) => [n.path, n.area, n.folder]), raw.links]);
-      if (sig === lastSig) return;
+      const sig = JSON.stringify([raw.notes.map((n) => [n.path, n.area, n.folder, n.tags]), raw.links]);
+      if (sig === lastSig) {
+        // Same graph: only edit times moved, so just refresh the activity glow.
+        this.ui.updateTimes(raw.notes);
+        return;
+      }
       lastSig = sig;
       this.ui.setData(prepare(raw));
     };
@@ -118,6 +139,8 @@ class BrainLeaf extends ItemView {
     this.registerEvent(this.app.vault.on('delete', refresh));
     this.registerEvent(this.app.vault.on('rename', refresh));
     this.registerEvent(this.app.metadataCache.on('changed', refresh));
+    // The note you're typing in lights up right away, without waiting for the refresh.
+    this.registerEvent(this.app.vault.on('modify', (f) => this.ui?.touch(f.path)));
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.ui?.setVisible(this.containerEl.isShown())));
   }
   async onClose() {

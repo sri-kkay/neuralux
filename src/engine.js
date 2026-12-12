@@ -8,6 +8,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { buildBody, rng, gauss, randDir, K, BRAIN_C } from './shapes.js';
 import { layout, FORMS } from './layouts.js';
+import { makeShape } from './custom.js';
 import { THEMES, hexToRgb, ramp, lerp3 } from './themes.js';
 
 const STAGGER = 0.5;
@@ -38,7 +39,7 @@ vec4 noteState(float idx){
 
 const POINT_VERT = /* glsl */ `
 ${COMMON_GLSL}
-uniform float uPx, uSize, uBodyVis, uNotesVis, uDust, uGlow;
+uniform float uPx, uSize, uBodyVis, uNotesVis, uDust, uGlow, uAct;
 attribute vec3 posA; attribute vec3 posB; attribute vec3 colA; attribute vec3 colB;
 attribute vec4 seed; attribute float noteIdx; attribute float extra;
 varying vec3 vColor; varying float vAlpha; varying float vKind;
@@ -78,6 +79,14 @@ void main(){
     alpha *= vis * mix(1.0, 0.1 + 0.9 * emph, uFocus) * (1.0 + st.b * 2.5);
     size *= (0.25 + 0.75 * vis) * (1.0 + uFocus * emph * 0.45) * (1.0 + st.b * 0.8);
     col = mix(col, vec3(1.0), st.b * 0.5);
+    // activity glow: recently edited notes breathe; st.a = how recent (1 = just now)
+    float act = st.a * uAct;
+    if (act > 0.003) {
+      float br = 0.5 + 0.5 * sin(uTime * 2.4 + seed.y * 6.2831853 * 0.15);
+      alpha *= 1.0 + act * (0.6 + 1.4 * br);
+      size *= 1.0 + act * (0.2 + 0.45 * br) * (kind > 0.5 ? 1.0 : 0.5);
+      col = mix(col, vec3(1.0), act * br * 0.25);
+    }
   }
 
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
@@ -286,7 +295,7 @@ export class BrainEngine {
       uMix: { value: 0 }, uTime: { value: 0 }, uColorMix: { value: 1 }, uFocus: { value: 0 }, uBright: { value: 1 },
       uState: { value: null }, uStateSize: { value: new THREE.Vector2(1, 1) },
       uPx: { value: 1 }, uSize: { value: 1 }, uBodyVis: { value: 1 }, uNotesVis: { value: 1 }, uDust: { value: 1 }, uGlow: { value: 1 },
-      uLinkAlpha: { value: 0.05 }, uCurve: { value: 0 },
+      uLinkAlpha: { value: 0.05 }, uCurve: { value: 0 }, uAct: { value: 0 },
     };
 
     // background + stars
@@ -480,7 +489,9 @@ export class BrainEngine {
     this.uni.uStateSize.value.set(W, H);
     this.cur = { e: new Float32Array(N), v: new Float32Array(N).fill(0), f: new Float32Array(N) };
     this.filter = null;
+    this.keep = null;
     this.timeCut = Infinity;
+    this.computeActivity();
 
     this.orbCur = new Float32Array(N * 3);
     this.colorTarget = this.computeColors();
@@ -534,9 +545,9 @@ export class BrainEngine {
   }
 
   getLayout(id) {
-    const key = `${id}|${this.s.clusterBy}|${this.s.spread.toFixed(3)}`;
+    const key = `${id}|${this.s.clusterBy}|${this.s.spread.toFixed(3)}${id === 'shape' ? '|' + (this.shapeKey || '') : ''}`;
     if (!this.layoutCache.has(key)) {
-      const ctx = { ...this.ctxBase, spread: this.s.spread, groups: this.groups() };
+      const ctx = { ...this.ctxBase, spread: this.s.spread, groups: this.groups(), shape: this.shapeObj };
       this.layoutCache.set(key, layout(id, ctx));
     }
     return this.layoutCache.get(key);
@@ -980,8 +991,9 @@ export class BrainEngine {
     this.camAnim = {
       t0: this.t, dur: 1.4,
       from: { target: this.controls.target.clone(), r: sph.radius, phi: sph.phi, theta: sph.theta },
-      to: { target: new THREE.Vector3(p[0], p[1], p[2]), r: Math.min(sph.radius, 6.5), phi: sph.phi, theta: sph.theta },
+      to: { target: new THREE.Vector3(p[0], p[1], p[2]), r: Math.min(sph.radius, 5.5), phi: sph.phi, theta: sph.theta },
     };
+    this.userTouch = this.t + 4; // hold still a moment after landing
   }
 
   setPinned(i) {
@@ -1012,12 +1024,38 @@ export class BrainEngine {
     };
   }
 
+  // Swap the custom shape; if it's on screen, morph into the new one.
+  setShape(kind, mask, key) {
+    this.shapeObj = makeShape(kind, mask);
+    this.shapeKey = key || kind;
+    if (!this.d || this.trans) return;
+    if (this.s.form === 'shape') this.morphTo('shape', 1.8);
+    else if (this.s.form === 'brain' && this.s.lastLayout === 'shape') {
+      this.settle('brain');
+      this.setMix(this.s.mix);
+    }
+  }
+
   // ---- filters / time -----------------------------------------------------
   setFilter(set) {
     this.filter = set && set.size ? set : null;
   }
   setTimeCut(t) {
     this.timeCut = t;
+  }
+  // Filters hide notes outright (they fade out, links with them); null shows all.
+  setKeep(set) {
+    this.keep = set;
+  }
+  // 1 = edited just now, fading to 0 over about three weeks.
+  computeActivity() {
+    if (!this.d) return;
+    const now = Date.now();
+    this.act = new Float32Array(this.N);
+    this.d.notes.forEach((n, i) => {
+      const days = (now - (n.mtime ?? n.time)) / 864e5;
+      this.act[i] = days < 0 ? 1 : days > 21 ? 0 : Math.exp(-days / 3.5);
+    });
   }
   flash(i) {
     if (this.cur) this.cur.f[i] = 1;
@@ -1118,6 +1156,8 @@ export class BrainEngine {
     u.uBodyVis.value = this.bodyVis() * this.bodyShow;
     u.uDust.value = 1 + 0.9 * (1 - this.bodyVis());
     u.uNotesVis.value = this.notesShow;
+    this.actShow = want(this.actShow ?? 0, s.activity === false ? 0 : 1, 3);
+    u.uAct.value = this.actShow;
     const la = (this.A.lay?.linkAlpha ?? 0) + ((this.Bl.lay?.linkAlpha ?? 0) - (this.A.lay?.linkAlpha ?? 0)) * ease(u.uMix.value);
     const dens = Math.min(1, 2.4 / Math.max(1, this.d.stats.avg));
     this.linkShow = want(this.linkShow ?? 0, Math.min(0.85, la * (s.allLinks ? 3 : dens)), 3);
@@ -1231,12 +1271,13 @@ export class BrainEngine {
       if (h >= 0) e = i === h ? 1 : nb.has(i) ? 0.8 : f && f.has(i) ? 0.35 : 0;
       else if (f) e = f.has(i) ? 1 : 0;
       cv.e[i] += (e - cv.e[i]) * k;
-      const vis = this.d.notes[i].time <= this.timeCut ? 1 : 0;
+      const vis = this.d.notes[i].time <= this.timeCut && (!this.keep || this.keep.has(i)) ? 1 : 0;
       cv.v[i] += (vis - cv.v[i]) * kv;
       cv.f[i] *= Math.exp(-dt * 2.2);
       sdat[i * 4] = cv.e[i] * 255;
       sdat[i * 4 + 1] = cv.v[i] * 255;
       sdat[i * 4 + 2] = cv.f[i] * 255;
+      sdat[i * 4 + 3] = this.act[i] * 255;
     }
     this.stateTex.needsUpdate = true;
     const tgt = h >= 0 ? (f ? 1 : 0.75) : f ? 1 : 0;
@@ -1341,9 +1382,51 @@ export class BrainEngine {
   }
 
   // ---- misc ---------------------------------------------------------------
-  screenshot() {
+  // scale > 1 renders a bigger image than the screen (capped near 8K wide).
+  screenshot(scale = 1) {
+    const pr = this.renderer.getPixelRatio();
+    const k = Math.max(1, Math.min(scale, 7680 / (this.w * pr)));
+    if (k > 1) {
+      this.renderer.setPixelRatio(pr * k);
+      this.composer.setPixelRatio?.(pr * k);
+      this.resize();
+    }
     this.composer.render();
-    return this.canvas.toDataURL('image/png');
+    const url = this.canvas.toDataURL('image/png');
+    if (k > 1) {
+      this.renderer.setPixelRatio(pr);
+      this.composer.setPixelRatio?.(pr);
+      this.resize();
+    }
+    return url;
+  }
+
+  // Record the canvas to a video. Resolves with { blob, ext } once stop() is called.
+  startRecording() {
+    if (this.rec || !window.MediaRecorder || !this.canvas.captureStream) return null;
+    const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+    const mimeType = types.find((t) => MediaRecorder.isTypeSupported(t)) || '';
+    const stream = this.canvas.captureStream(60);
+    const mr = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 16e6 });
+    const chunks = [];
+    mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    const done = new Promise((res) => {
+      mr.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const type = mr.mimeType || mimeType || 'video/webm';
+        res({ blob: new Blob(chunks, { type }), ext: type.includes('mp4') ? 'mp4' : 'webm' });
+      };
+    });
+    mr.start(250);
+    this.rec = { mr, done, t0: this.t };
+    return done;
+  }
+  stopRecording() {
+    const r = this.rec;
+    if (!r) return null;
+    this.rec = null;
+    r.mr.stop();
+    return r.done;
   }
   disposeGeo() {
     for (const o of [this.points, this.lines, this.pulses]) {
@@ -1355,6 +1438,7 @@ export class BrainEngine {
   }
   destroy() {
     this.running = false;
+    if (this.rec) this.rec.mr.stop();
     clearTimeout(this.warmTimer);
     this.ro.disconnect();
     this.disposeGeo();
