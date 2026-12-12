@@ -508,7 +508,7 @@ function radial(ctx) {
 
 // Galaxy is Nebula: a bright core, one tilted orbit ring per group, every note a
 // star on its ring, and the ring's most-linked note sitting under its label.
-// Built in Nebula's own units, then scaled down to Brain View's.
+// Built in Nebula's own units, then scaled down to Neuralux's.
 const hashStr = (t) => {
   let h = 2166136261;
   for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619);

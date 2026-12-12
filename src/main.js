@@ -1,9 +1,9 @@
-// Obsidian entry: a "Brain View" tab that reads the vault and hands it to BrainUI.
+// Obsidian entry: a "Neuralux" tab that reads the vault and hands it to BrainUI.
 import { Plugin, ItemView, PluginSettingTab, Setting, TFile, debounce, MarkdownRenderer, Component, Scope, getAllTags } from 'obsidian';
 import { BrainUI, DEFAULTS } from './ui.js';
 import { prepare } from './data.js';
 
-const VIEW = 'brain-view';
+const VIEW = 'neuralux';
 const PLUGIN_DEFAULTS = { areaProp: 'area', exclude: 'Templates', view: {} };
 
 function firstArea(v) {
@@ -59,7 +59,7 @@ class BrainLeaf extends ItemView {
     });
   }
   getViewType() { return VIEW; }
-  getDisplayText() { return 'Brain View'; }
+  getDisplayText() { return 'Neuralux'; }
   getIcon() { return 'brain-circuit'; }
   async onOpen() {
     const el = this.contentEl;
@@ -97,7 +97,7 @@ class BrainLeaf extends ItemView {
       },
       saveImage: async (url) => {
         const bin = Uint8Array.from(atob(url.split(',')[1]), (c) => c.charCodeAt(0));
-        const name = `Brain View ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.png`;
+        const name = `Neuralux ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.png`;
         const path = await this.app.fileManager.getAvailablePathForAttachment(name);
         await this.app.vault.createBinary(path, bin.buffer);
         return `Saved ${path}`;
@@ -163,12 +163,12 @@ class BrainSettings extends PluginSettingTab {
   }
 }
 
-export default class BrainViewPlugin extends Plugin {
+export default class NeuraluxPlugin extends Plugin {
   async onload() {
     this.cfg = Object.assign({}, PLUGIN_DEFAULTS, await this.loadData());
     this.registerView(VIEW, (leaf) => new BrainLeaf(leaf, this));
-    this.addRibbonIcon('brain-circuit', 'Open Brain View', () => this.open());
-    this.addCommand({ id: 'open', name: 'Open Brain View', callback: () => this.open() });
+    this.addRibbonIcon('brain-circuit', 'Open Neuralux', () => this.open());
+    this.addCommand({ id: 'open', name: 'Open Neuralux', callback: () => this.open() });
     this.addCommand({ id: 'focus', name: 'Toggle focus mode', callback: async () => {
       await this.open();
       const on = this.toggleFocus();

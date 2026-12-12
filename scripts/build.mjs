@@ -11,7 +11,7 @@ fs.copyFileSync('src/styles.css', 'dev/styles.css');
 fs.copyFileSync('manifest.json', 'dist/manifest.json');
 if (process.argv.includes('--install')) {
   if (!vault) throw new Error('Set VAULT=/path/to/your/vault (or write it in a .vault file) to install');
-  const out = path.join(vault, '.obsidian/plugins/brain-view');
+  const out = path.join(vault, '.obsidian/plugins/neuralux');
   fs.mkdirSync(out, { recursive: true });
   for (const f of ['main.js', 'styles.css', 'manifest.json']) fs.copyFileSync(path.join('dist', f), path.join(out, f));
   console.log('installed ->', out);

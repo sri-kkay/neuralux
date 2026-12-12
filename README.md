@@ -1,8 +1,8 @@
-# Brain View
+# Neuralux
 
 **See your Obsidian vault as a glowing 3D brain.** Each note is a point of light, each link is a nerve, and the spine is a timeline of when you made them.
 
-![Brain View](docs/brain.png)
+![Neuralux](docs/brain.png)
 
 ## What it does
 
@@ -28,15 +28,15 @@
 
 **With BRAT (until it's in the community list):**
 1. Install the **BRAT** plugin from Community plugins.
-2. In BRAT, choose **Add beta plugin**, and paste `sri-kkay/brain-view`.
-3. Turn on **Brain View** under Community plugins.
+2. In BRAT, choose **Add beta plugin**, and paste `sri-kkay/neuralux`.
+3. Turn on **Neuralux** under Community plugins.
 
 **By hand:**
-1. Download `main.js`, `styles.css` and `manifest.json` from the [latest release](https://github.com/sri-kkay/brain-view/releases/latest).
-2. Put them in `<your vault>/.obsidian/plugins/brain-view/`.
-3. Reload Obsidian, then turn on **Brain View** under Community plugins.
+1. Download `main.js`, `styles.css` and `manifest.json` from the [latest release](https://github.com/sri-kkay/neuralux/releases/latest).
+2. Put them in `<your vault>/.obsidian/plugins/neuralux/`.
+3. Reload Obsidian, then turn on **Neuralux** under Community plugins.
 
-Open it from the ribbon icon, or run **Brain View: Open Brain View** from the command palette.
+Open it from the ribbon icon, or run **Neuralux: Open Neuralux** from the command palette.
 
 ## How notes are grouped
 
@@ -62,7 +62,7 @@ npm run build                     # build dist/ and the dev preview
 python3 -m http.server 5177 --directory dev
 ```
 
-Open `http://localhost:5177/?data=demo.json` to preview Brain View without Obsidian.
+Open `http://localhost:5177/?data=demo.json` to preview Neuralux without Obsidian.
 
 - To preview your own vault, run `npm run data -- /path/to/vault`, then open `http://localhost:5177/`.
 - To build and copy the plugin into a vault, run `VAULT=/path/to/vault npm run build -- --prod --install`.

@@ -228,7 +228,7 @@ body.bv-focus.is-hidden-frameless:not(.is-fullscreen) .bv-root { --bv-top: calc(
 .bv-root:fullscreen { width: 100vw; height: 100vh; }
 
 /* Obsidian host */
-.workspace-leaf-content[data-type="brain-view"] .view-content { padding: 0 !important; position: relative; overflow: hidden; }
+.workspace-leaf-content[data-type="neuralux"] .view-content { padding: 0 !important; position: relative; overflow: hidden; }
 
 /* ---- v1.1: search results, hover card, filters, export, time-lapse, shapes ---- */
 .bv-tip { max-width: 290px; }

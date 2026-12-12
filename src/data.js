@@ -73,7 +73,7 @@ export function prepare(raw) {
   });
 
   return {
-    title: raw.title || 'Brain View',
+    title: raw.title || 'Neuralux',
     notes,
     links,
     neighbors,

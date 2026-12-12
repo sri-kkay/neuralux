@@ -139,7 +139,7 @@ export class BrainUI {
   // ---- chrome -------------------------------------------------------------
   buildChrome() {
     const s = this.s;
-    this.title = h('div', { class: 'bv-title' }, 'Brain View');
+    this.title = h('div', { class: 'bv-title' }, 'Neuralux');
     this.subtitle = h('div', { class: 'bv-sub' }, '');
     this.search = h('input', { class: 'bv-search', placeholder: 'Search your brain…  ( / )', spellcheck: 'false' });
     this.search.addEventListener('input', () => this.onSearch());
@@ -899,7 +899,7 @@ export class BrainUI {
     const res = await this.engine.stopRecording();
     if (!res || !res.blob.size) return this.flashToast('Nothing was recorded');
     this.flashToast('Saving video…');
-    const name = `Brain View ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.${res.ext}`;
+    const name = `Neuralux ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.${res.ext}`;
     const buf = await res.blob.arrayBuffer();
     if (this.host.saveFile) this.flashToast(await this.host.saveFile(name, buf));
     else {

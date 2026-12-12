@@ -183,7 +183,7 @@ void main(){ vec2 c = gl_PointCoord*2.0-1.0; float d2 = dot(c,c); if (d2>1.0) di
 // ---- Nebula (the Galaxy form) --------------------------------------------
 // Ported from the Nebula plugin with its default settings: the glaring core
 // star, one orbit ring per group with a comet running round it, and faint
-// nebula clouds. Colours come from the Brain View theme.
+// nebula clouds. Colours come from the Neuralux theme.
 const CORE_VERT = 'varying vec2 vUv; void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
 const CORE_FRAG = /* glsl */ `
   uniform vec3 uColor; uniform float uTime, uOp; varying vec2 vUv;
