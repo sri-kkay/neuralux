@@ -1,0 +1,74 @@
+# Brain View
+
+**See your Obsidian vault as a glowing 3D brain.** Each note is a point of light, each link is a nerve, and the spine is a timeline of when you made them.
+
+![Brain View](docs/brain.png)
+
+## What it does
+
+- **9 forms.** Brain, Clusters, Timeline, Blocks, Orbs, Year, Radial, Galaxy and Shape. Press `1`–`9` to switch, and the particles fly between them.
+- **Hover to read.** Hover a point to see the start of the note, its tags and when you last edited it. Click to open it in the side reader, or set clicks to open the note itself.
+- **Search and fly-to.** Type to get ranked results, then press `Enter` to fly to a note. Start with `#` to search by tag.
+- **Filters.** Narrow the view by tag, folder, when a note was made or edited, or how many links it has. Everything else fades out.
+- **Activity glow.** Notes you edited in the last few days glow brighter, and the note you're typing in lights up live.
+- **Time-lapse.** Press `T`, then play. Your brain grows note by note, in the order you made them, with the date counting up.
+- **Export.** Save a screenshot, a 4× poster, a 360° spin video or a time-lapse video. Videos save as MP4 where the system supports it.
+- **Custom shapes.** Shape your brain into a heart, sphere, donut, DNA, star, any word you type, or your own image. Each group of notes gets its own region of the shape.
+- **6 themes.** Aurora, Ember, Ice, Synthwave, Classic and Mono.
+
+| Shape: your own words | Time-lapse |
+|---|---|
+| ![Text shape](docs/text.png) | ![Time-lapse](docs/timelapse.png) |
+
+| Shape: heart | Filters |
+|---|---|
+| ![Heart](docs/heart.png) | ![Filters](docs/filter.png) |
+
+## Install
+
+**With BRAT (until it's in the community list):**
+1. Install the **BRAT** plugin from Community plugins.
+2. In BRAT, choose **Add beta plugin**, and paste `sri-kkay/brain-view`.
+3. Turn on **Brain View** under Community plugins.
+
+**By hand:**
+1. Download `main.js`, `styles.css` and `manifest.json` from the [latest release](https://github.com/sri-kkay/brain-view/releases/latest).
+2. Put them in `<your vault>/.obsidian/plugins/brain-view/`.
+3. Reload Obsidian, then turn on **Brain View** under Community plugins.
+
+Open it from the ribbon icon, or run **Brain View: Open Brain View** from the command palette.
+
+## How notes are grouped
+
+- If your notes have an `area` property in their frontmatter, for example `area: "[[Health]]"`, notes are grouped by area. You can change the property name in settings.
+- If they don't, notes are grouped by top-level folder.
+- The folders listed in settings are left out (`Templates` by default).
+
+## Keys
+
+| Key | Action |
+|---|---|
+| `1`–`9` | Switch form |
+| `/` | Search |
+| `T` | Time travel |
+| `Esc` | Close the open popover, recording or reader |
+
+## Develop
+
+```bash
+npm install
+npm run demo                      # make dev/demo.json, a made-up vault
+npm run build                     # build dist/ and the dev preview
+python3 -m http.server 5177 --directory dev
+```
+
+Open `http://localhost:5177/?data=demo.json` to preview Brain View without Obsidian.
+
+- To preview your own vault, run `npm run data -- /path/to/vault`, then open `http://localhost:5177/`.
+- To build and copy the plugin into a vault, run `VAULT=/path/to/vault npm run build -- --prod --install`.
+
+Built with [three.js](https://threejs.org) and esbuild.
+
+## License
+
+MIT

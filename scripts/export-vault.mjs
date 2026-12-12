@@ -1,7 +1,8 @@
 // Dev only: read a vault folder from disk into dev/data.json (mimics the plugin's reader).
 import fs from 'fs';
 import path from 'path';
-const root = process.argv[2] || path.join(process.env.HOME, 'Documents/SECOND BRAIN');
+const root = process.argv[2] || process.env.VAULT || (fs.existsSync('.vault') ? fs.readFileSync('.vault', 'utf8').trim() : '');
+if (!root) throw new Error('Usage: npm run data -- /path/to/vault');
 const files = [];
 const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { if (e.name.startsWith('.')) continue; const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (e.name.endsWith('.md')) files.push(p); } };
 walk(root);

@@ -1,0 +1,10 @@
+{
+  "id": "brain-view",
+  "name": "Brain View",
+  "version": "1.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "See your vault as a glowing 3D brain. Fly to notes, filter, play a time-lapse of your notes growing, export posters and videos, or shape it into a heart, a word or your own image.",
+  "author": "sri-kkay",
+  "authorUrl": "https://github.com/sri-kkay",
+  "isDesktopOnly": false
+}

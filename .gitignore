@@ -4,3 +4,5 @@ dev/*.bundle.js*
 dev/standalone.html
 dev/styles.css
 dev/data.json
+.vault
+.DS_Store
