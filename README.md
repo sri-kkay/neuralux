@@ -18,6 +18,7 @@
 - **Export.** Save a screenshot, a 4× poster, a 360° spin video or a time-lapse video. Videos save as MP4 where the system supports it.
 - **Your own words.** The Text form spells any word you type (your name, say) out of your notes. In every shape form, each group of notes gets its own region.
 - **6 themes.** Cosmos, Forest, Ember, Ice, Synthwave and Mono.
+- **Smooth on any computer.** It checks how fast your graphics chip is and, only if needed, renders a little softer so animations stay smooth. When you're working elsewhere in Obsidian it slows to 30 fps to keep your laptop cool.
 - **Works on your phone.** On Obsidian mobile the panels turn into bottom sheets, the ask box goes full width, and notes open as a full-height card. Tap a glowing dot to open it.
 
 | Text: your own words | Time-lapse |

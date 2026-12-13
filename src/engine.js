@@ -281,7 +281,9 @@ export class BrainEngine {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
     // Phones and tablets: a little less resolution and dust keeps it smooth.
     this.lite = !!window.matchMedia?.('(pointer: coarse)').matches;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.lite ? 1.5 : 2));
+    this.prMax = Math.min(window.devicePixelRatio || 1, this.lite ? 1.5 : 2);
+    this.renderer.setPixelRatio(this.prMax);
+    this.quality = 0; // 0 = full; each step down trades a little sharpness for speed (see govern())
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.05, 400);
     this.camera.position.set(6, 1.2, 10.5);
@@ -379,7 +381,18 @@ export class BrainEngine {
       if ((this.mouse.downHover ?? -1) < 0) this.resetCamera();
     });
 
-    this.ro = new ResizeObserver(() => this.resize());
+    // Is the person looking at / using the brain right now? If not, draw at 30 fps.
+    this.hot = false;
+    this.lastInput = 0;
+    const poke = () => (this.lastInput = performance.now());
+    root.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') this.hot = true; poke(); });
+    root.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') this.hot = false; });
+    for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown']) root.addEventListener(ev, poke, { passive: true });
+    this.ro = new ResizeObserver((es) => {
+      const r = es[es.length - 1]?.contentRect;
+      this.offscreen = !!r && (r.width < 2 || r.height < 2); // hidden tab: nothing to draw
+      this.resize();
+    });
     this.ro.observe(root);
     this.resize();
 
@@ -1112,13 +1125,70 @@ export class BrainEngine {
     this.camera.updateProjectionMatrix();
   }
 
-  loop() {
+  loop(now) {
     if (!this.running) return;
     requestAnimationFrame(this.loop);
-    if (this.paused) return;
+    if (this.paused || this.offscreen || document.hidden) return (this.last = 0);
+    // 120/144 Hz screens: draw at most ~75 times a second. Looks the same, half the work.
+    // In the background (mouse elsewhere, typing in a note): ~30 fps, so a fanless
+    // laptop stays cool and the rest of Obsidian stays smooth.
+    const busy = this.hot || now - this.lastInput < 4000 || this.camAnim || this.trans || this.rec || this.root.classList.contains('bv-lapse-on') || this.root.contains(document.activeElement);
+    if (this.last && now - this.last < (busy ? 13 : 30)) return;
+    if (!busy && this.gov) { this.gov.t0 = now; this.gov.n = 0; } // only judge smoothness while it's in use
+    this.govern(now);
+    this.last = now;
     const dt = Math.min(0.05, this.clock.getDelta());
     this.t += dt;
     this.frame(dt);
+  }
+
+  // Auto quality. Once the brain is on screen, time a few frames drawn back to
+  // back (the real GPU cost on this machine). Too slow for 60 fps? Step down and
+  // test again: render a little softer (the glow hides it), then drop the
+  // frosted-glass blur behind panels and labels, which is costly on weak GPUs.
+  // After that, if frames keep arriving late (say a fanless laptop heating up),
+  // step down one more. Fast machines never step down, so they keep the full look.
+  govern(now) {
+    const g = this.gov || (this.gov = { t0: now, n: 0, bad: 0, test: now + 2500, tests: 0 });
+    if (!this.d) return;
+    if (g.test && now > g.test && !this.trans) {
+      const ms = Math.min(this.gpuCost(), this.gpuCost());
+      g.tests++;
+      g.lastTest = ms;
+      if (ms > 9 && this.quality < 3) {
+        this.setQuality(this.quality + 1);
+        g.test = now + 400;
+      } else g.test = 0;
+      return Object.assign(g, { t0: now + 1, n: 0 });
+    }
+    if (g.test || !this.last || this.rec || this.trans) return Object.assign(g, { t0: now, n: 0 });
+    g.n++;
+    if (now - g.t0 < 2000) return;
+    const gap = (now - g.t0) / g.n;
+    Object.assign(g, { t0: now, n: 0, bad: gap > 22 ? g.bad + 1 : 0, gap });
+    if (g.bad >= 3 && this.quality < 4) {
+      g.bad = 0;
+      this.setQuality(this.quality + 1);
+    }
+  }
+  // Milliseconds of GPU work per frame: draw 4 frames, wait for them to finish.
+  gpuCost() {
+    const gl = this.renderer.getContext(), px = new Uint8Array(4);
+    this.composer.render();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const t = performance.now();
+    for (let i = 0; i < 4; i++) this.composer.render();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return (performance.now() - t) / 4;
+  }
+  setQuality(q) {
+    this.quality = q;
+    const pr = [this.prMax, Math.min(this.prMax, 1.5), Math.min(this.prMax, 1.25), Math.min(this.prMax, 1), Math.min(this.prMax, 0.85)][q];
+    this.renderer.setPixelRatio(pr);
+    this.composer.setPixelRatio?.(pr);
+    this.root.classList.toggle('bv-lite', q >= 2);
+    this.resize();
+    this.hooks.onQuality?.(q);
   }
 
   frame(dt) {

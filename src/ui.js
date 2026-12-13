@@ -846,16 +846,19 @@ export class BrainUI {
   // device and asked like a typed question.
   async startVoice() {
     if (this.rec || this.voiceBusy) return;
-    this.rec = new Recorder();
+    const rec = (this.rec = new Recorder());
     this.micBtn.classList.add('rec');
     this.ask.value = '';
     this.onSearch();
     this.ask.placeholder = this.heldM ? 'Listening… let go of M to ask' : 'Listening… click the mic to ask';
     try {
-      await this.rec.start((v) => this.micBtn.style.setProperty('--lvl', v.toFixed(2)));
-      if (!this.rec) return;
+      await rec.start((v) => this.micBtn.style.setProperty('--lvl', v.toFixed(2)));
+      // Let go before the mic was ready: shut it again, or it would record forever.
+      if (this.rec !== rec) return void rec.stop();
       this.recAt = performance.now();
     } catch (err) {
+      rec.stop().catch(() => {});
+      if (this.rec !== rec) return;
       this.rec = null;
       this.heldM = false;
       this.micBtn.classList.remove('rec');

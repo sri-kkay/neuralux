@@ -45,6 +45,7 @@ const clean = (t) => t.replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/["“”]/
 export class Recorder {
   async start(level) {
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    if (this.stopped) return void this.stream.getTracks().forEach((t) => t.stop());
     this.ctx = new AudioContext();
     const src = this.ctx.createMediaStreamSource(this.stream);
     this.proc = this.ctx.createScriptProcessor(4096, 1, 1);
@@ -60,10 +61,12 @@ export class Recorder {
     this.proc.connect(this.ctx.destination);
   }
   async stop() {
+    this.stopped = true;
     this.stream?.getTracks().forEach((t) => t.stop());
+    if (this.proc) this.proc.onaudioprocess = null;
     this.proc?.disconnect();
     const rate = this.ctx?.sampleRate || RATE;
-    await this.ctx?.close();
+    if (this.ctx && this.ctx.state !== 'closed') await this.ctx.close();
     const n = (this.chunks || []).reduce((a, c) => a + c.length, 0);
     const all = new Float32Array(n);
     let o = 0;

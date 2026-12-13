@@ -429,3 +429,10 @@ body.bv-focus.is-hidden-frameless:not(.is-fullscreen) .bv-root { --bv-top: calc(
 .bv-phone .bv-timebar { width: calc(100% - 20px); gap: 8px; bottom: 12px; }
 .bv-phone .bv-tinfo { min-width: 74px; }
 .bv-phone .bv-tip { display: none; }
+
+/* auto quality, step 2+: no live blur behind glass (costly on weak GPUs); a bit more opaque instead */
+.bv-lite { --bv-panel: rgba(9, 13, 17, 0.86); }
+.bv-lite *, .bv-lite *::before { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.bv-lite .bv-label { background: rgba(6, 10, 14, 0.86); }
+.bv-lite .bv-btn, .bv-lite .bv-search { background: rgba(10, 14, 18, .85) !important; }
+.bv-lite .bv-reader { background: rgba(7, 11, 15, .94); }
