@@ -4,6 +4,7 @@ import { BrainEngine } from './engine.js';
 import { FORMS, fmtMonth } from './layouts.js';
 import { THEMES, USER_COLORS } from './themes.js';
 import { SHAPES, textMask, imageMask } from './custom.js';
+import { Assistant, MODELS, renderAnswer } from './assistant.js';
 
 export const DEFAULTS = {
   theme: 'aurora', form: 'brain', lastLayout: 'clusters', mix: 0, spread: 0,
@@ -13,6 +14,7 @@ export const DEFAULTS = {
   panel: true, scan: true,
   activity: true, clickOpens: 'reader', lapse: 20,
   shape: 'heart', shapeText: '', shapeImage: null,
+  aiModel: 'claude-haiku-5-5',
   filters: { tags: [], folders: [], created: 'all', edited: 'any', links: 'all' },
 };
 const NO_FILTERS = DEFAULTS.filters;
@@ -52,6 +54,10 @@ const I = {
   filter: '<svg viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/></svg>',
   rec: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="currentColor"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>',
+  gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>',
+  send: '<svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+  stop: '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>',
+  spark: '<svg viewBox="0 0 24 24"><path d="M12 3Q13.3 10.7 21 12 13.3 13.3 12 21 10.7 13.3 3 12 10.7 10.7 12 3Z"/><circle cx="19" cy="5" r="1.6"/><circle cx="5.5" cy="18.5" r="1.1"/></svg>',
 };
 
 const h = (tag, attrs = {}, ...kids) => {
@@ -69,12 +75,15 @@ const fmtDate = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short
 
 export class BrainUI {
   // host: { open(note, newLeaf), save(settings), saveImage(dataUrl),
-  //         render(note, el) -> cleanup fn, resolve(linktext, fromPath) -> path, focus(on?) -> bool }
+  //         render(note, el) -> cleanup fn, resolve(linktext, fromPath) -> path, focus(on?) -> bool,
+  //         getSecret(key), setSecret(key, value) for the API key on this device }
   constructor(container, settings, host) {
     this.s = Object.assign({}, DEFAULTS, settings || {});
     this.s.filters = Object.assign({}, NO_FILTERS, this.s.filters || {});
     this.excerpts = new Map();
     this.host = host;
+    this.assistant = new Assistant(host);
+    this.aiLit = null;
     this.root = h('div', { class: 'bv-root' });
     container.appendChild(this.root);
     this.engine = new BrainEngine(this.root, this.s, {
@@ -93,6 +102,8 @@ export class BrainUI {
     this.history = [];
     this.query = '';
     this.buildChrome();
+    this.updateAskState();
+    this.modelLabel.textContent = this.modelName();
     this.keys = (e) => this.onKey(e);
     this.root.tabIndex = 0;
     this.root.addEventListener('keydown', this.keys);
@@ -129,6 +140,8 @@ export class BrainUI {
     if (i < 0) return;
     this.d.notes[i].mtime = Date.now();
     this.excerpts.delete(path);
+    this.assistant.forget(path);
+    this.nameIdx = null;
     if (this.engine.act) this.engine.act[i] = 1;
   }
 
@@ -141,21 +154,26 @@ export class BrainUI {
     const s = this.s;
     this.title = h('div', { class: 'bv-title' }, 'Neuralux');
     this.subtitle = h('div', { class: 'bv-sub' }, '');
-    this.search = h('input', { class: 'bv-search', placeholder: 'Search your brain…  ( / )', spellcheck: 'false' });
-    this.search.addEventListener('input', () => this.onSearch());
-    this.search.addEventListener('focus', () => this.renderResults());
-    this.search.addEventListener('blur', () => setTimeout(() => this.results.classList.remove('on'), 150));
-    this.search.addEventListener('keydown', (e) => {
+    // Assistant box (replaces search): type to jump to a note, Enter asks Claude.
+    this.ask = h('input', { class: 'bv-ask-in', placeholder: 'Ask your brain anything…', spellcheck: 'false' });
+    this.search = this.ask;
+    this.ask.addEventListener('input', () => this.onSearch());
+    this.ask.addEventListener('focus', () => { this.renderResults(); if (this.chat.childElementCount) this.openChat(true); });
+    this.ask.addEventListener('blur', () => setTimeout(() => this.results.classList.remove('on'), 150));
+    this.ask.addEventListener('keydown', (e) => {
       const list = this.shownHits || [];
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && list.length) {
         e.preventDefault();
-        if (list.length) this.selHit((this.sel + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length);
+        const n = list.length;
+        this.selHit(this.sel < 0 ? (e.key === 'ArrowDown' ? 0 : n - 1) : (this.sel + (e.key === 'ArrowDown' ? 1 : -1) + n) % n);
       }
-      if (e.key === 'Enter' && list.length) this.goTo(list[Math.max(0, this.sel)], e.metaKey || e.ctrlKey);
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (this.sel >= 0 && list[this.sel] != null) this.goTo(list[this.sel], e.metaKey || e.ctrlKey);
+        else this.send();
+      }
       if (e.key === 'Escape') {
-        this.search.value = '';
-        this.onSearch();
-        this.search.blur();
+        if (this.ask.value) { this.ask.value = ''; this.onSearch(); } else this.ask.blur();
       }
       e.stopPropagation();
     });
@@ -163,9 +181,9 @@ export class BrainUI {
     const btn = (icon, label, on, cls = '') => h('button', { class: 'bv-btn ' + cls, onclick: on, title: label }, h('span', { class: 'bv-ico', html: I[icon] }), label ? h('span', {}, label) : null);
     this.viewBtn = btn('sliders', 'View', () => this.togglePanel(), 'bv-accent-btn');
     this.timeBtn = btn('clock', 'Time travel', () => this.toggleTime());
+    this.gearBtn = h('button', { class: 'bv-gear', title: 'Assistant settings', html: I.gear, onclick: () => this.togglePop('ai') });
     const top = h('div', { class: 'bv-top' },
-      h('div', { class: 'bv-brand' }, h('div', { class: 'bv-logo', html: I.brain }), h('div', {}, this.title, this.subtitle)),
-      h('div', { class: 'bv-search-wrap' }, this.search, this.hitCount = h('span', { class: 'bv-hits' }), this.results),
+      h('div', { class: 'bv-brand' }, h('div', { class: 'bv-logo', html: I.brain }), h('div', { class: 'bv-brand-txt' }, this.title, this.subtitle), this.gearBtn),
       h('div', { class: 'bv-spacer' }),
       this.filterBtn = btn('filter', 'Filter', () => this.togglePop('filter')),
       this.timeBtn,
@@ -178,7 +196,27 @@ export class BrainUI {
     this.camBtn.title = 'Export picture or video';
     this.filterPop = h('div', { class: 'bv-pop bv-filter-pop' });
     this.exportPop = h('div', { class: 'bv-pop bv-export-pop' });
+    this.aiPop = h('div', { class: 'bv-pop bv-ai-pop' });
     this.renderExport();
+
+    this.askBtn = h('button', { class: 'bv-ask-go', title: 'Ask (Enter)', html: I.send, onclick: () => (this.busy ? this.assistant.stop() : this.send()) });
+    this.chat = h('div', { class: 'bv-chat' });
+    this.chat.addEventListener('click', (e) => {
+      const a = e.target.closest?.('[data-i]');
+      if (a) this.read(+a.dataset.i, undefined, true);
+    });
+    this.chat.addEventListener('mouseover', (e) => {
+      const a = e.target.closest?.('[data-i]');
+      this.engine.setPinned(a ? +a.dataset.i : this.reading);
+    });
+    this.modelLabel = h('span', { class: 'bv-chat-model' });
+    this.aiDock = h('div', { class: 'bv-ai' },
+      h('div', { class: 'bv-ask' }, h('div', { class: 'bv-ai-logo', html: I.spark }), this.ask, this.askBtn, this.results),
+      h('div', { class: 'bv-chat-card' },
+        h('div', { class: 'bv-rhead bv-chat-head' }, h('span', {}, 'Assistant'), this.modelLabel,
+          h('button', { class: 'bv-link', onclick: () => this.newChat() }, 'New chat'),
+          h('button', { class: 'bv-x', html: I.x, title: 'Close (Esc)', onclick: () => this.openChat(false) })),
+        this.chat));
 
     this.left = h('div', { class: 'bv-panel bv-left' });
     this.right = h('div', { class: 'bv-panel bv-right' });
@@ -207,7 +245,7 @@ export class BrainUI {
     this.recBadge = h('button', { class: 'bv-recbadge', onclick: () => this.stopRecording() }, h('i'), h('span', {}, 'Recording · click to stop'));
 
     this.reader = h('div', { class: 'bv-reader' });
-    this.root.append(top, this.left, this.right, this.reader, this.timebar, this.bigDate, this.filterPop, this.exportPop, this.recBadge, this.tip, this.toast);
+    this.root.append(top, this.left, this.right, this.aiDock, this.reader, this.timebar, this.bigDate, this.filterPop, this.exportPop, this.aiPop, this.recBadge, this.tip, this.toast);
     this.renderRight();
     this.root.classList.toggle('bv-panel-open', s.panel);
     this.updateInsets(true);
@@ -224,7 +262,8 @@ export class BrainUI {
   updateInsets(instant = false) {
     if (!this.reader || !this.root.clientWidth) return;
     const gap = 14;
-    const l = this.left.offsetParent ? this.left.offsetWidth + gap : 0;
+    let l = this.left.offsetParent ? this.left.offsetWidth + gap : 0;
+    if (this.chatOn && this.aiDock.offsetParent) l = this.aiDock.offsetLeft - 14 + this.aiDock.offsetWidth + gap;
     let r = 0;
     if (this.reading >= 0) r = this.readerWidth() + gap;
     else if (this.s.panel) r = this.right.offsetWidth + gap;
@@ -384,7 +423,7 @@ export class BrainUI {
     scan.append(ins);
     L.append(scan);
     L.append(h('div', { class: 'bv-hint' }, h('b', {}, 'Click'), ' a dot to read it · ', h('b', {}, '⌘-click'), ' opens a tab · ', h('b', {}, 'Drag'), ' to turn · Scroll to zoom', h('br'), h('b', {}, 'Spine'), ' = your timeline (top = newest)'));
-    if (this.area || this.query) L.append(h('button', { class: 'bv-wide', onclick: () => { this.search.value = ''; this.onSearch(); this.isolate(null); } }, 'Show everything'));
+    if (this.area || this.aiLit) L.append(h('button', { class: 'bv-wide', onclick: () => { this.aiLit = null; this.isolate(null); } }, 'Show everything'));
   }
 
   isolate(area, sub = null) {
@@ -401,61 +440,53 @@ export class BrainUI {
       set = new Set();
       this.d.notes.forEach((n, i) => n.area === this.area && (!this.sub || n.folder === this.sub) && set.add(i));
     }
-    if (this.hits) {
-      const hs = new Set(this.hits);
-      set = set ? new Set([...set].filter((i) => hs.has(i))) : hs;
-    }
+    if (this.aiLit) set = this.aiLit;
     this.engine.setFilter(set);
   }
 
+  // Typing shows notes whose title matches, to jump straight to one.
+  // It no longer dims the brain: the box is for questions first.
   onSearch() {
-    const q = this.search.value.trim().toLowerCase();
-    this.query = q;
-    if (!q) {
-      this.hits = null;
-      this.hitCount.textContent = '';
-    } else {
-      // "#tag" searches tags; anything else matches title first, then path and tags
-      const tag = q.startsWith('#') ? q.slice(1) : null;
-      const score = (n) => {
-        if (tag !== null) return (n.tags || []).some((t) => t.toLowerCase().startsWith(tag)) ? 1 : 0;
-        const nm = n.name.toLowerCase();
-        if (nm === q) return 4;
-        if (nm.startsWith(q)) return 3;
-        if (nm.includes(q)) return 2;
-        return n.path.toLowerCase().includes(q) || (n.tags || []).some((t) => t.toLowerCase().includes(q)) ? 1 : 0;
-      };
-      const sc = this.d.notes.map(score);
-      this.hits = [];
-      sc.forEach((v, i) => v && this.hits.push(i));
-      this.hits.sort((a, b) => sc[b] - sc[a] || this.d.notes[b].deg - this.d.notes[a].deg);
-      this.hitCount.textContent = String(this.hits.length);
-      if (!this.hits.length) this.hits = [-1];
+    const q = this.ask.value.trim().toLowerCase();
+    this.askBtn.classList.toggle('ready', !!q);
+    this.hits = null;
+    if (q.length < 2) {
+      this.shownHits = [];
+      this.sel = -1;
+      this.results.classList.remove('on');
+      return;
     }
-    this.applyFilter();
+    const tag = q.startsWith('#') ? q.slice(1) : null;
+    const score = (n) => {
+      if (tag !== null) return (n.tags || []).some((t) => t.toLowerCase().startsWith(tag)) ? 1 : 0;
+      const nm = n.name.toLowerCase();
+      return nm === q ? 4 : nm.startsWith(q) ? 3 : nm.includes(q) ? 2 : 0;
+    };
+    const sc = this.d.notes.map(score);
+    this.hits = [];
+    sc.forEach((v, i) => v && this.hits.push(i));
+    this.hits.sort((a, b) => sc[b] - sc[a] || this.d.notes[b].deg - this.d.notes[a].deg);
     this.renderResults();
   }
 
-  // Dropdown under the search box: arrows move, Enter flies there and opens it.
   renderResults() {
     const R = this.results;
     R.innerHTML = '';
-    const list = (this.hits || []).filter((i) => i >= 0).slice(0, 8);
+    const list = (this.hits || []).slice(0, 5);
     this.shownHits = list;
-    this.sel = list.length ? 0 : -1;
-    if (!this.query) return R.classList.remove('on');
-    if (!list.length) R.append(h('div', { class: 'bv-res-empty' }, 'No notes match.'));
+    this.sel = -1;
+    if (!list.length) return R.classList.remove('on');
+    R.append(h('div', { class: 'bv-res-more' }, 'Jump to a note  ·  ↓ to pick'));
     list.forEach((i, k) => {
       const n = this.d.notes[i], c = this.engine.areaColorHex(n.area);
       R.append(h('div', {
-        class: 'bv-res' + (k === 0 ? ' on' : ''),
+        class: 'bv-res',
         onmousedown: (e) => { e.preventDefault(); this.goTo(i, e.metaKey || e.ctrlKey); },
         onmouseenter: () => this.selHit(k),
       }, h('i', { style: `background:${c};box-shadow:0 0 6px ${c}` }), h('span', {}, n.name), h('em', {}, n.folder)));
     });
-    if (this.hits.length > list.length && this.hits[0] >= 0) R.append(h('div', { class: 'bv-res-more' }, `+${this.hits.length - list.length} more lit up in the brain`));
+    R.append(h('div', { class: 'bv-res-more' }, 'Enter asks the assistant'));
     R.classList.add('on');
-    if (list.length) this.engine.setPinned(list[0]);
   }
   selHit(k) {
     this.sel = k;
@@ -465,7 +496,9 @@ export class BrainUI {
   // Fly the camera to a note, then open it.
   goTo(i, tab) {
     if (i < 0 || i == null) return;
-    this.search.blur();
+    this.ask.value = '';
+    this.onSearch();
+    this.ask.blur();
     this.results.classList.remove('on');
     if (tab) return this.host.open?.(this.d.notes[i], true);
     this.read(i, undefined, true);
@@ -552,7 +585,193 @@ export class BrainUI {
     this.pop = next;
     this.filterPop.classList.toggle('on', next === 'filter');
     this.exportPop.classList.toggle('on', next === 'export');
+    this.aiPop.classList.toggle('on', next === 'ai');
+    this.gearBtn.classList.toggle('on', next === 'ai');
     if (next === 'filter') this.renderFilters();
+    if (next === 'ai') this.renderAiPop();
+  }
+
+  // ---- assistant ----------------------------------------------------------
+  // The key lives on this device only (Obsidian local storage), never in the
+  // vault, so it can't end up in a synced or committed settings file.
+  getKey() {
+    try {
+      return (this.host.getSecret ? this.host.getSecret('neuralux-api-key') : localStorage.getItem('neuralux-api-key')) || '';
+    } catch { return ''; }
+  }
+  setKey(k) {
+    try {
+      if (this.host.setSecret) this.host.setSecret('neuralux-api-key', k || null);
+      else if (k) localStorage.setItem('neuralux-api-key', k);
+      else localStorage.removeItem('neuralux-api-key');
+    } catch { /* storage blocked */ }
+  }
+  modelName() {
+    return (MODELS.find((m) => m[0] === this.s.aiModel) || MODELS[0])[1];
+  }
+
+  renderAiPop() {
+    const P = this.aiPop;
+    P.innerHTML = '';
+    const has = !!this.getKey();
+    const key = h('input', { class: 'bv-key', type: 'password', placeholder: has ? '••••••••••••  (saved)' : 'sk-ant-…', spellcheck: 'false', autocomplete: 'off' });
+    const status = h('div', { class: 'bv-pop-sub' + (has ? ' ok' : '') }, has ? 'Key saved on this device.' : 'No key yet.');
+    const save = async () => {
+      const v = key.value.trim();
+      if (!v) return;
+      status.className = 'bv-pop-sub';
+      status.textContent = 'Checking key…';
+      try {
+        await Assistant.test(v, this.s.aiModel);
+        this.setKey(v);
+        key.value = '';
+        key.placeholder = '••••••••••••  (saved)';
+        status.className = 'bv-pop-sub ok';
+        status.textContent = 'Key works. Saved on this device.';
+        this.updateAskState();
+      } catch (err) {
+        status.className = 'bv-pop-sub bad';
+        status.textContent = Assistant.explain(err).replace(/ Check it in settings.*$/, ' Check it and paste it again.');
+      }
+    };
+    key.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') save(); if (e.key === 'Escape') this.togglePop(null); });
+    const models = h('div', { class: 'bv-models' });
+    MODELS.forEach(([id, name, note]) => models.append(h('button', {
+      class: 'bv-model' + (this.s.aiModel === id ? ' on' : ''),
+      onclick: () => { this.s.aiModel = id; this.save(); this.renderAiPop(); this.modelLabel.textContent = this.modelName(); },
+    }, h('b', {}, name), h('span', {}, note))));
+    P.append(
+      h('div', { class: 'bv-rhead' }, h('span', {}, 'Assistant settings'), h('button', { class: 'bv-x', html: I.x, onclick: () => this.togglePop(null) })),
+      h('div', { class: 'bv-h' }, 'Anthropic API key'),
+      h('div', { class: 'bv-keyrow' }, key, h('button', { class: 'bv-btn bv-accent-btn', onclick: save }, 'Save')),
+      status,
+      has ? h('button', { class: 'bv-link bv-forget', onclick: () => { this.setKey(''); this.updateAskState(); this.renderAiPop(); } }, 'Remove key') : '',
+      h('div', { class: 'bv-h' }, 'Model'),
+      models,
+      h('div', { class: 'bv-ai-note' },
+        'Get a key at ', h('a', { href: 'https://console.anthropic.com/settings/keys', target: '_blank' }, 'console.anthropic.com'),
+        '. Each question sends the few notes that match it to Anthropic, billed to your key. The key is stored on this device only, not in your vault.'),
+    );
+    setTimeout(() => key.focus(), 60);
+  }
+
+  updateAskState() {
+    const has = !!this.getKey();
+    this.ask.placeholder = has ? 'Ask your brain anything…  ( / )' : 'Ask your brain…  (add a key with ⚙)';
+    this.gearBtn.classList.toggle('need', !has);
+  }
+
+  openChat(v) {
+    this.chatOn = v;
+    this.root.classList.toggle('bv-chat-on', v);
+    this.updateInsets();
+    if (!v) {
+      this.aiLit = null;
+      this.applyFilter();
+      this.renderLeft();
+    }
+  }
+  newChat() {
+    this.assistant.reset();
+    this.chat.innerHTML = '';
+    this.aiLit = null;
+    this.applyFilter();
+    this.renderLeft();
+    this.openChat(false);
+    this.ask.focus();
+  }
+
+  findNote(name) {
+    if (!this.nameIdx) {
+      this.nameIdx = new Map();
+      this.d.notes.forEach((n, i) => {
+        const k = n.name.toLowerCase();
+        if (!this.nameIdx.has(k)) this.nameIdx.set(k, i);
+      });
+    }
+    const k = name.toLowerCase().replace(/\.md$/, '');
+    if (this.nameIdx.has(k)) return this.nameIdx.get(k);
+    const last = k.split('/').pop();
+    return this.nameIdx.get(last) ?? -1;
+  }
+
+  async send() {
+    const q = this.ask.value.trim();
+    if (!q || this.busy || !this.d) return;
+    const apiKey = this.getKey();
+    if (!apiKey) {
+      this.togglePop(this.pop === 'ai' ? 'ai' : 'ai');
+      return;
+    }
+    this.ask.value = '';
+    this.onSearch();
+    this.results.classList.remove('on');
+    this.openChat(true);
+    const you = h('div', { class: 'bv-msg bv-you' }, q);
+    const body = h('div', { class: 'bv-ans' }, h('div', { class: 'bv-typing' }, h('i'), h('i'), h('i')));
+    const used = h('div', { class: 'bv-used' });
+    const bot = h('div', { class: 'bv-msg bv-bot' }, body, used);
+    this.chat.append(you, bot);
+    this.chat.scrollTop = this.chat.scrollHeight;
+    this.busy = true;
+    this.askBtn.classList.add('busy');
+    this.askBtn.innerHTML = I.stop;
+    this.modelLabel.textContent = this.modelName();
+    let raf = 0, latest = '';
+    const paint = () => {
+      raf = 0;
+      const stick = this.chat.scrollHeight - this.chat.scrollTop - this.chat.clientHeight < 40;
+      body.innerHTML = renderAnswer(latest, (n) => this.findNote(n));
+      if (stick) this.chat.scrollTop = this.chat.scrollHeight;
+    };
+    try {
+      const res = await this.assistant.ask(this.d, q, {
+        open: this.reading,
+        model: this.s.aiModel,
+        apiKey,
+        on: {
+          picked: (ids) => {
+            // Light up what's being read while the answer streams.
+            this.aiLit = new Set(ids);
+            this.applyFilter();
+            ids.slice(0, 4).forEach((i) => this.engine.flash(i));
+          },
+          text: (t) => { latest = t; if (!raf) raf = requestAnimationFrame(paint); },
+        },
+      });
+      latest = res.text;
+      paint();
+      if (res.stop === 'refusal') body.append(h('p', { class: 'bv-ai-err' }, 'Claude declined to answer this one.'));
+      else if (res.stop === 'max_tokens') body.append(h('p', { class: 'bv-ai-err' }, 'Answer cut off (too long).'));
+      // Cited notes win; if none were cited, keep the notes it read lit.
+      const cited = [...new Set([...body.querySelectorAll('.bv-ai-link')].map((a) => +a.dataset.i))];
+      const lit = cited.length ? cited : res.picked;
+      this.aiLit = new Set(lit);
+      this.applyFilter();
+      this.renderLeft();
+      lit.forEach((i) => this.engine.flash(i));
+      if (cited.length) this.engine.peek(cited[0]);
+      used.append(h('span', {}, cited.length ? 'From' : 'Read'),
+        ...lit.slice(0, 6).map((i) => {
+          const n = this.d.notes[i], c = this.engine.areaColorHex(n.area);
+          return h('button', { class: 'bv-chip', 'data-i': i }, h('i', { style: `background:${c};box-shadow:0 0 6px ${c}` }), n.name);
+        }));
+    } catch (err) {
+      if (err?.name === 'APIUserAbortError' || /abort/i.test(err?.message || '')) {
+        latest += latest ? '\n\n*(stopped)*' : '*(stopped)*';
+        paint();
+      } else {
+        body.innerHTML = '';
+        body.append(h('p', { class: 'bv-ai-err' }, Assistant.explain(err)));
+      }
+    } finally {
+      cancelAnimationFrame(raf);
+      this.busy = false;
+      this.assistant.stream = null;
+      this.askBtn.classList.remove('busy');
+      this.askBtn.innerHTML = I.send;
+      this.chat.scrollTop = this.chat.scrollHeight;
+    }
   }
 
   // ---- right panel --------------------------------------------------------
@@ -954,6 +1173,7 @@ export class BrainUI {
       if (this.pop) this.togglePop(null);
       else if (this.recording) this.stopRecording();
       else if (this.reading >= 0) this.closeReader();
+      else if (this.chatOn) this.openChat(false);
       else if (this.focusOn) this.toggleFocus(false);
       else if (this.root.classList.contains('bv-time-on')) this.toggleTime(false);
       else this.isolate(null);
@@ -966,6 +1186,7 @@ export class BrainUI {
     this.engine.paused = !v;
   }
   destroy() {
+    this.assistant.stop();
     this.cleanup?.();
     this.stopTime();
     this.engine.destroy();

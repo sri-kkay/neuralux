@@ -291,3 +291,88 @@ body.bv-focus.is-hidden-frameless:not(.is-fullscreen) .bv-root { --bv-top: calc(
 .bv-input { width: 100%; height: 28px; padding: 0 10px !important; border-radius: 8px !important; border: 1px solid var(--bv-line) !important; background: rgba(255,255,255,.04) !important; color: #fff !important; box-sizing: border-box; }
 .bv-recent .bv-pulse { background: #ffcf7a; width: 8px; height: 8px; border-radius: 50%; margin: 0 4px 0 3px; animation: bv-blink 1.6s infinite; }
 .bv-recent em { font-size: 10.5px; }
+
+/* ---- assistant ---------------------------------------------------------- */
+.bv-brand { width: 214px; min-width: 0; }
+.bv-brand-txt { flex: 1; min-width: 0; }
+.bv-brand-txt > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bv-gear { all: unset; cursor: pointer; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: #8a95a1;
+  border: 1px solid var(--bv-line); background: rgba(10,14,18,.6); transition: all .2s; position: relative; flex: none; }
+.bv-gear svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: transform .5s; }
+.bv-gear:hover { color: #fff; border-color: rgba(255,255,255,.18); }
+.bv-gear:hover svg, .bv-gear.on svg { transform: rotate(60deg); }
+.bv-gear.on { color: var(--bv-accent); border-color: color-mix(in srgb, var(--bv-accent) 55%, transparent); }
+.bv-gear.need::after { content: ''; position: absolute; top: -2px; right: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--bv-accent); box-shadow: 0 0 8px var(--bv-accent); }
+
+.bv-ai { position: absolute; z-index: 4; left: 238px; top: calc(var(--bv-top, 12px) + 44px); width: 330px; display: flex; flex-direction: column; gap: 8px;
+  max-height: calc(100% - var(--bv-top, 12px) - 58px); pointer-events: none; }
+.bv-ai > * { pointer-events: auto; }
+.bv-ask { position: relative; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 5px 0 6px; border-radius: 14px;
+  background: var(--bv-panel); border: 1px solid var(--bv-line); backdrop-filter: blur(16px) saturate(1.2); box-shadow: 0 12px 40px rgba(0,0,0,.35); transition: border-color .2s, box-shadow .2s; }
+.bv-ask:focus-within { border-color: color-mix(in srgb, var(--bv-accent) 50%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bv-accent) 10%, transparent), 0 12px 40px rgba(0,0,0,.35); }
+.bv-ai-logo { width: 28px; height: 28px; flex: none; border-radius: 9px; display: grid; place-items: center; color: #061010;
+  background: radial-gradient(circle at 30% 25%, #b9fff0, var(--bv-accent) 55%, color-mix(in srgb, var(--bv-accent) 60%, #0a3d8f));
+  box-shadow: 0 0 14px color-mix(in srgb, var(--bv-accent) 45%, transparent); transition: background .6s, box-shadow .6s; }
+.bv-ai-logo svg { width: 16px; height: 16px; fill: currentColor; stroke: none; }
+.bv-ai-logo svg circle { fill: currentColor; }
+.bv-busy .bv-ai-logo, .bv-ask:has(.busy) .bv-ai-logo { animation: bv-pulse 1.2s ease-in-out infinite; }
+@keyframes bv-pulse { 50% { box-shadow: 0 0 26px color-mix(in srgb, var(--bv-accent) 80%, transparent); transform: scale(1.06); } }
+.bv-ask-in { all: unset; flex: 1; min-width: 0; height: 100%; font-size: 13px; color: var(--bv-text); }
+.bv-ask-in::placeholder { color: #66717c; }
+.bv-ask-go { all: unset; cursor: pointer; width: 28px; height: 28px; flex: none; border-radius: 9px; display: grid; place-items: center; color: #8a95a1;
+  background: rgba(255,255,255,.05); transition: all .2s; }
+.bv-ask-go svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.bv-ask-go.ready, .bv-ask-go.busy { color: #061010; background: var(--bv-accent); }
+.bv-ask .bv-results { top: 46px; left: 0; width: 100%; }
+
+.bv-chat-card { display: none; flex-direction: column; min-height: 0; flex: 0 1 auto; padding: 10px 13px 12px; border-radius: 14px;
+  background: var(--bv-panel); border: 1px solid var(--bv-line); backdrop-filter: blur(16px) saturate(1.2); box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+.bv-chat-on .bv-chat-card { display: flex; animation: bv-in .3s cubic-bezier(.2,.8,.2,1); }
+@keyframes bv-in { from { opacity: 0; transform: translateY(-6px); } }
+.bv-chat-head { gap: 10px; }
+.bv-chat-head > span:first-child { flex: 1; }
+.bv-chat-model { font-size: 10px; letter-spacing: 0; text-transform: none; font-weight: 400; color: var(--bv-muted); }
+.bv-chat { overflow-y: auto; min-height: 0; padding-top: 10px; scrollbar-width: thin; user-select: text; }
+.bv-msg { margin-bottom: 12px; }
+.bv-you { margin-left: 40px; padding: 7px 11px; border-radius: 12px 12px 4px 12px; background: rgba(255,255,255,.07); color: #eef2f5; width: fit-content; max-width: calc(100% - 40px); margin-left: auto; white-space: pre-wrap; }
+.bv-ans { color: #d5dce3; font-size: 12.5px; line-height: 1.5; }
+.bv-ans p { margin: 0 0 7px; }
+.bv-ans ul, .bv-ans ol { margin: 0 0 7px; padding-left: 18px; }
+.bv-ans li { margin: 2px 0; }
+.bv-ans h4 { margin: 8px 0 4px; font-size: 12.5px; color: #fff; }
+.bv-ans b { color: #fff; }
+.bv-ans code { font-size: 11.5px; padding: 1px 4px; border-radius: 4px; background: rgba(255,255,255,.07); }
+.bv-ans pre { margin: 0 0 7px; padding: 8px; border-radius: 8px; background: rgba(0,0,0,.35); overflow-x: auto; }
+.bv-ai-link { cursor: pointer; color: var(--bv-accent); text-decoration: none; border-bottom: 1px dashed color-mix(in srgb, var(--bv-accent) 50%, transparent); }
+.bv-ai-link:hover { color: #fff; border-bottom-color: #fff; }
+.bv-ai-missing { color: #aab4be; }
+.bv-ai-err { color: #ff8a8a; font-size: 12px; }
+.bv-used { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; }
+.bv-used:empty { display: none; }
+.bv-used > span { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--bv-muted); margin-right: 2px; }
+.bv-used .bv-chip { padding: 2px 8px 2px 6px; font-size: 11px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; }
+.bv-used .bv-chip i { display: inline-block; margin-right: 5px; vertical-align: 1px; }
+.bv-typing { display: flex; gap: 4px; padding: 6px 0; }
+.bv-typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--bv-accent); opacity: .3; animation: bv-dot 1s infinite; }
+.bv-typing i:nth-child(2) { animation-delay: .15s; } .bv-typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes bv-dot { 40% { opacity: 1; transform: translateY(-2px); } }
+
+.bv-ai-pop { left: 14px; right: auto; width: 320px; }
+.bv-keyrow { display: flex; gap: 6px; }
+.bv-key { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--bv-line) !important; background: rgba(0,0,0,.3) !important;
+  color: var(--bv-text) !important; font-size: 12px; outline: none; box-shadow: none !important; user-select: text; }
+.bv-key:focus { border-color: color-mix(in srgb, var(--bv-accent) 60%, transparent) !important; }
+.bv-pop-sub.ok { color: var(--bv-accent); }
+.bv-pop-sub.bad { color: #ff8a8a; }
+.bv-forget { margin-top: 6px; display: inline-block; }
+.bv-models { display: flex; flex-direction: column; gap: 5px; }
+.bv-model { all: unset; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 9px;
+  border: 1px solid var(--bv-line); background: rgba(255,255,255,.025); transition: all .2s; }
+.bv-model b { white-space: nowrap; font-weight: 550; font-size: 12px; color: #dfe5ea; }
+.bv-model span { text-align: right; font-size: 10.5px; color: var(--bv-muted); }
+.bv-model:hover { border-color: rgba(255,255,255,.18); }
+.bv-model.on { border-color: color-mix(in srgb, var(--bv-accent) 60%, transparent); background: color-mix(in srgb, var(--bv-accent) 12%, transparent); }
+.bv-model.on b { color: #fff; }
+.bv-ai-note { margin-top: 12px; padding-top: 9px; border-top: 1px solid var(--bv-line); color: var(--bv-muted); font-size: 11px; line-height: 1.45; }
+.bv-ai-note a { color: var(--bv-accent); }
+@media (max-width: 760px) { .bv-ai { left: 14px; width: calc(100% - 28px); } .bv-brand { width: auto; } }

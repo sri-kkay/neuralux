@@ -108,6 +108,10 @@ class BrainLeaf extends ItemView {
         await this.app.vault.createBinary(path, buf);
         return `Saved ${path}`;
       },
+      // Assistant API key: Obsidian's per-device local storage, never data.json
+      // (data.json lives in the vault and gets synced and committed).
+      getSecret: (k) => (this.app.loadLocalStorage ? this.app.loadLocalStorage(k) : localStorage.getItem(k)),
+      setSecret: (k, v) => (this.app.saveLocalStorage ? this.app.saveLocalStorage(k, v) : v ? localStorage.setItem(k, v) : localStorage.removeItem(k)),
       // Plain-text start of a note for the hover card.
       excerpt: async (n) => {
         const f = this.app.vault.getAbstractFileByPath(n.path);

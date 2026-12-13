@@ -8,7 +8,8 @@
 
 - **9 forms.** Brain, Clusters, Timeline, Blocks, Orbs, Year, Radial, Galaxy and Shape. Press `1`–`9` to switch, and the particles fly between them.
 - **Hover to read.** Hover a point to see the start of the note, its tags and when you last edited it. Click to open it in the side reader, or set clicks to open the note itself.
-- **Search and fly-to.** Type to get ranked results, then press `Enter` to fly to a note. Start with `#` to search by tag.
+- **Ask your brain.** Ask a question in plain words and Claude answers from your notes, citing them. Cited notes light up in the brain; click one to fly to it. Uses your own Anthropic API key (gear next to the title), stored on your device only, never in the vault. Each question sends only the few notes that match it.
+- **Jump to a note.** Typing in the same box lists matching notes; press `↓` then `Enter` to fly to one. Start with `#` to match a tag.
 - **Filters.** Narrow the view by tag, folder, when a note was made or edited, or how many links it has. Everything else fades out.
 - **Activity glow.** Notes you edited in the last few days glow brighter, and the note you're typing in lights up live.
 - **Time-lapse.** Press `T`, then play. Your brain grows note by note, in the order you made them, with the date counting up.
@@ -49,7 +50,7 @@ Open it from the ribbon icon, or run **Neuralux: Open Neuralux** from the comman
 | Key | Action |
 |---|---|
 | `1`–`9` | Switch form |
-| `/` | Search |
+| `/` | Ask your brain (or jump to a note) |
 | `T` | Time travel |
 | `Esc` | Close the open popover, recording or reader |
 
