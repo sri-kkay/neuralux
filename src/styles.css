@@ -376,3 +376,10 @@ body.bv-focus.is-hidden-frameless:not(.is-fullscreen) .bv-root { --bv-top: calc(
 .bv-ai-note { margin-top: 12px; padding-top: 9px; border-top: 1px solid var(--bv-line); color: var(--bv-muted); font-size: 11px; line-height: 1.45; }
 .bv-ai-note a { color: var(--bv-accent); }
 @media (max-width: 760px) { .bv-ai { left: 14px; width: calc(100% - 28px); } .bv-brand { width: auto; } }
+.bv-mic { all: unset; cursor: pointer; width: 28px; height: 28px; flex: none; border-radius: 9px; display: grid; place-items: center; color: #8a95a1; position: relative; transition: color .2s, background .2s; }
+.bv-mic svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; position: relative; }
+.bv-mic:hover { color: #fff; background: rgba(255,255,255,.05); }
+.bv-mic::before { content: ''; position: absolute; inset: 0; border-radius: 9px; background: #ff4d5e; opacity: 0; transform: scale(calc(1 + var(--lvl, 0) * .45)); transition: transform .08s, opacity .2s; }
+.bv-mic.rec { color: #fff; }
+.bv-mic.rec::before { opacity: .9; box-shadow: 0 0 calc(8px + var(--lvl, 0) * 20px) #ff4d5e; }
+.bv-mic.busy { color: var(--bv-accent); animation: bv-pulse 1.2s ease-in-out infinite; }

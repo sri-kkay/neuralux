@@ -5,6 +5,7 @@ import { FORMS, fmtMonth } from './layouts.js';
 import { THEMES, USER_COLORS } from './themes.js';
 import { textMask } from './custom.js';
 import { Assistant, MODELS, renderAnswer } from './assistant.js';
+import { Recorder, transcribe } from './voice.js';
 
 export const DEFAULTS = {
   theme: 'aurora', form: 'brain', lastLayout: 'clusters', mix: 0, spread: 0,
@@ -56,6 +57,7 @@ const I = {
   back: '<svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>',
   gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>',
   send: '<svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+  mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
   stop: '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>',
   spark: '<svg viewBox="0 0 24 24"><path d="M12 3Q13.3 10.7 21 12 13.3 13.3 12 21 10.7 13.3 3 12 10.7 10.7 12 3Z"/><circle cx="19" cy="5" r="1.6"/><circle cx="5.5" cy="18.5" r="1.1"/></svg>',
 };
@@ -114,6 +116,10 @@ export class BrainUI {
     this.keys = (e) => this.onKey(e);
     this.root.tabIndex = 0;
     this.root.addEventListener('keydown', this.keys);
+    this.keysUp = (e) => {
+      if ((e.key === 'm' || e.key === 'M') && this.rec && this.heldM) this.stopVoice();
+    };
+    window.addEventListener('keyup', this.keysUp);
     this.loadShape();
   }
 
@@ -206,6 +212,7 @@ export class BrainUI {
     this.aiPop = h('div', { class: 'bv-pop bv-ai-pop' });
     this.renderExport();
 
+    this.micBtn = h('button', { class: 'bv-mic', title: 'Ask by voice (hold M)', html: I.mic, onclick: () => (this.rec ? this.stopVoice() : this.startVoice()) });
     this.askBtn = h('button', { class: 'bv-ask-go', title: 'Ask (Enter)', html: I.send, onclick: () => (this.busy ? this.assistant.stop() : this.send()) });
     this.chat = h('div', { class: 'bv-chat' });
     this.chat.addEventListener('click', (e) => {
@@ -218,7 +225,7 @@ export class BrainUI {
     });
     this.modelLabel = h('span', { class: 'bv-chat-model' });
     this.aiDock = h('div', { class: 'bv-ai' },
-      h('div', { class: 'bv-ask' }, h('div', { class: 'bv-ai-logo', html: I.spark }), this.ask, this.askBtn, this.results),
+      h('div', { class: 'bv-ask' }, h('div', { class: 'bv-ai-logo', html: I.spark }), this.ask, this.micBtn, this.askBtn, this.results),
       h('div', { class: 'bv-chat-card' },
         h('div', { class: 'bv-rhead bv-chat-head' }, h('span', {}, 'Assistant'), this.modelLabel,
           h('button', { class: 'bv-link', onclick: () => this.newChat() }, 'New chat'),
@@ -664,7 +671,7 @@ export class BrainUI {
 
   updateAskState() {
     const has = !!this.getKey();
-    this.ask.placeholder = has ? 'Ask your brain anything…  ( / )' : 'Ask your brain…  (add a key with ⚙)';
+    this.ask.placeholder = has ? 'Ask anything, or hold M to talk…' : 'Ask your brain…  (add a key with ⚙)';
     this.gearBtn.classList.toggle('need', !has);
   }
 
@@ -781,6 +788,64 @@ export class BrainUI {
     }
   }
 
+  // ---- voice ask ------------------------------------------------------------
+  // Click the mic (or hold M) and speak; on stop it's transcribed on this
+  // device and asked like a typed question.
+  async startVoice() {
+    if (this.rec || this.voiceBusy) return;
+    this.rec = new Recorder();
+    this.micBtn.classList.add('rec');
+    this.ask.value = '';
+    this.onSearch();
+    this.ask.placeholder = this.heldM ? 'Listening… let go of M to ask' : 'Listening… click the mic to ask';
+    try {
+      await this.rec.start((v) => this.micBtn.style.setProperty('--lvl', v.toFixed(2)));
+      if (!this.rec) return;
+      this.recAt = performance.now();
+    } catch (err) {
+      this.rec = null;
+      this.heldM = false;
+      this.micBtn.classList.remove('rec');
+      this.updateAskState();
+      this.voiceNote(err?.name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it in your system settings.' : 'No microphone found.');
+    }
+  }
+  async stopVoice() {
+    const rec = this.rec;
+    if (!rec) return;
+    this.rec = null;
+    this.heldM = false;
+    this.micBtn.classList.remove('rec');
+    this.micBtn.style.removeProperty('--lvl');
+    const samples = await rec.stop();
+    if (samples.length < 16000 * 0.4) { this.updateAskState(); return; } // under 0.4 s: a tap, not speech
+    this.voiceBusy = true;
+    this.micBtn.classList.add('busy');
+    this.ask.placeholder = 'Transcribing…';
+    try {
+      const text = await transcribe(samples, (f, total) => {
+        this.ask.placeholder = `Getting the voice model (one time, ~41 MB)… ${Math.round(f * 100)}%`;
+      });
+      this.updateAskState();
+      if (!text) return this.voiceNote("Didn't catch that. Try again a little closer to the mic.");
+      this.ask.value = text;
+      this.onSearch();
+      if (this.getKey()) this.send();
+      else this.ask.focus();
+    } catch (err) {
+      this.updateAskState();
+      this.voiceNote('Voice failed: ' + (err?.message || err));
+    } finally {
+      this.voiceBusy = false;
+      this.micBtn.classList.remove('busy');
+    }
+  }
+  voiceNote(msg) {
+    this.ask.placeholder = msg;
+    clearTimeout(this.voiceT);
+    this.voiceT = setTimeout(() => this.updateAskState(), 4000);
+  }
+
   // ---- right panel --------------------------------------------------------
   renderRight() {
     const s = this.s, R = this.right;
@@ -841,7 +906,7 @@ export class BrainUI {
     R.append(this.slider('Point size', null, 0.3, 2.5, s.pointSize, (v) => (this.s.pointSize = v), (v) => `${Math.round(v * 100)}%`).el);
     R.append(this.slider('Glow', null, 0, 2.5, s.glow, (v) => (this.s.glow = v), (v) => `${Math.round(v * 100)}%`).el);
     R.append(this.slider('Brightness', null, 0.3, 2.5, s.brightness, (v) => (this.s.brightness = v), (v) => `${Math.round(v * 100)}%`).el);
-    R.append(h('div', { class: 'bv-keys' }, `Keys: 1–9, 0 forms · / search · T time travel · V view · F focus · Esc close`));
+    R.append(h('div', { class: 'bv-keys' }, `Keys: 1–9, 0 forms · / ask · hold M speak · T time travel · V view · F focus · Esc close`));
   }
 
   slider(label, right, min, max, val, on, fmt, accent = false, onEnd) {
@@ -1131,6 +1196,9 @@ export class BrainUI {
       this.setForm(FORMS[(+e.key + 9) % 10].id);
     } else if (e.key === 't' || e.key === 'T') this.toggleTime();
     else if (e.key === 'v' || e.key === 'V') this.togglePanel();
+    else if (e.key === 'm' || e.key === 'M') {
+      if (!e.repeat && !this.rec && !this.voiceBusy) { this.heldM = true; this.startVoice(); }
+    }
     else if (e.key === 'f' || e.key === 'F') this.toggleFocus();
     else if (e.key === 'Escape') {
       if (this.pop) this.togglePop(null);
@@ -1150,6 +1218,8 @@ export class BrainUI {
   }
   destroy() {
     this.assistant.stop();
+    window.removeEventListener('keyup', this.keysUp);
+    this.rec?.stop();
     this.cleanup?.();
     this.stopTime();
     this.engine.destroy();
