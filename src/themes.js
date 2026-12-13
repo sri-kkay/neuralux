@@ -1,15 +1,6 @@
 // Six looks. Each theme sets the background, the UI accent, the body glow and
 // a palette that is handed out to groups in order.
 export const THEMES = {
-  aurora: {
-    name: 'Aurora',
-    bg: ['#06201d', '#020807'],
-    accent: '#2ee6b0',
-    body: '#cdeee6',
-    stars: '#9fe8d8',
-    swatch: ['#16e0a0', '#7c4dff', '#ff4fa8'],
-    palette: ['#1de9a6', '#4d8bff', '#a35cff', '#d7f542', '#ff4fae', '#ffa23a', '#22d8ff', '#ff4d6a', '#f2f7ff', '#7cf2c8', '#c08bff', '#ffe066'],
-  },
   ember: {
     name: 'Ember',
     bg: ['#241006', '#070302'],
@@ -37,14 +28,23 @@ export const THEMES = {
     swatch: ['#ff2fb3', '#7b2cff', '#22e5ff'],
     palette: ['#ff2fb3', '#22e5ff', '#b84dff', '#ff7ad9', '#7c5cff', '#ff3d81', '#00f0d0', '#ff9de2', '#ffffff', '#ffd166', '#9b8cff', '#ff6bb5'],
   },
-  classic: {
-    name: 'Classic',
-    bg: ['#11131c', '#040407'],
-    accent: '#8b93ff',
-    body: '#dde3ef',
-    stars: '#c9d2ff',
-    swatch: ['#3b6bff', '#9a4dff', '#ff3d5a'],
-    palette: ['#3ddc97', '#4c8dff', '#9b6bff', '#f5d142', '#ff5c8a', '#ff9f43', '#2ec8e6', '#ff4757', '#ffffff', '#7bed9f', '#a29bfe', '#ffd32a'],
+  cosmos: {
+    name: 'Cosmos',
+    bg: ['#0e1033', '#02020a'],
+    accent: '#ffcf5c',
+    body: '#e4e2ff',
+    stars: '#c8c4ff',
+    swatch: ['#ffcf5c', '#6f8bff', '#ff5fa0'],
+    palette: ['#ffcf5c', '#6f8bff', '#ff5fa0', '#5eead4', '#b58cff', '#ff9b57', '#a6e35a', '#3ec5ff', '#ffffff', '#f472b6', '#ffe08a', '#8e9bff'],
+  },
+  forest: {
+    name: 'Forest',
+    bg: ['#0c2114', '#020704'],
+    accent: '#8ee36a',
+    body: '#d8f2c9',
+    stars: '#c6f0a6',
+    swatch: ['#3fbf68', '#c9e35a', '#e0a23a'],
+    palette: ['#4ade80', '#bef264', '#f5c542', '#2dd4bf', '#86efac', '#f59e0b', '#a3e635', '#34d399', '#f0fdf4', '#d9f99d', '#e9b872', '#5fbf8a'],
   },
   mono: {
     name: 'Mono',

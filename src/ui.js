@@ -8,7 +8,7 @@ import { Assistant, MODELS, renderAnswer } from './assistant.js';
 import { Recorder, transcribe } from './voice.js';
 
 export const DEFAULTS = {
-  theme: 'aurora', form: 'brain', lastLayout: 'clusters', mix: 0, spread: 0,
+  theme: 'cosmos', form: 'brain', lastLayout: 'clusters', mix: 0, spread: 0,
   clusterBy: 'folder', colorBy: 'area', userColor: 'rainbow',
   showBody: true, showNotes: true, showLabels: true, allLinks: false,
   turning: true, speed: 1, pointSize: 1, glow: 1, brightness: 1,
@@ -40,6 +40,7 @@ function plain(md) {
 }
 
 const I = {
+  list: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
   brain: '<svg viewBox="0 0 24 24"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M12 5v13"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   camera: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
@@ -88,6 +89,7 @@ export class BrainUI {
     if (!FORMS.some((f) => f.id === this.s.form)) this.s.form = 'brain';
     delete this.s.shape;
     delete this.s.shapeImage;
+    if (!THEMES[this.s.theme]) this.s.theme = 'cosmos'; // Aurora and Classic were retired in 1.2
     this.s.filters = Object.assign({}, NO_FILTERS, this.s.filters || {});
     this.excerpts = new Map();
     this.host = host;
@@ -198,14 +200,16 @@ export class BrainUI {
     const top = h('div', { class: 'bv-top' },
       h('div', { class: 'bv-brand' }, h('div', { class: 'bv-logo', html: I.brain }), h('div', { class: 'bv-brand-txt' }, this.title, this.subtitle), this.gearBtn),
       h('div', { class: 'bv-spacer' }),
+      this.scanBtn = btn('list', '', () => this.toggleLeft(), 'bv-icon-btn bv-phone-only'),
       this.filterBtn = btn('filter', 'Filter', () => this.togglePop('filter')),
       this.timeBtn,
       this.camBtn = btn('camera', '', () => this.togglePop('export'), 'bv-icon-btn'),
-      btn('reset', '', () => this.engine.resetCamera(), 'bv-icon-btn'),
+      btn('reset', '', () => this.engine.resetCamera(), 'bv-icon-btn bv-desk-only'),
       this.viewBtn,
       this.focusBtn = btn('eye', '', () => this.toggleFocus(), 'bv-icon-btn bv-focus-btn'),
     );
     this.focusBtn.title = 'Focus (F)';
+    this.scanBtn.title = 'Areas and brain scan';
     this.camBtn.title = 'Export picture or video';
     this.filterPop = h('div', { class: 'bv-pop bv-filter-pop' });
     this.exportPop = h('div', { class: 'bv-pop bv-export-pop' });
@@ -265,8 +269,19 @@ export class BrainUI {
     this.updateInsets(true);
   }
 
+  // Phones: the side panels become bottom sheets, and only one is open at a time.
+  phone() {
+    return !!this.root?.classList.contains("bv-phone");
+  }
+  toggleLeft(v) {
+    const on = v ?? !this.root.classList.contains('bv-left-open');
+    if (on) { this.togglePanel(false); this.togglePop(null); this.closeReader(); }
+    this.root.classList.toggle('bv-left-open', on);
+    this.scanBtn.classList.toggle('on', on);
+  }
   togglePanel(v) {
     this.s.panel = v ?? !this.s.panel;
+    if (this.s.panel && this.phone()) { this.toggleLeft(false); this.togglePop(null); }
     this.root.classList.toggle('bv-panel-open', this.s.panel);
     this.updateInsets();
     this.save();
@@ -275,13 +290,20 @@ export class BrainUI {
   // Tell the engine how much of each side is covered so the form re-centers.
   updateInsets(instant = false) {
     if (!this.reader || !this.root.clientWidth) return;
+    const phone = this.root.clientWidth <= 760;
+    if (phone !== this.phone()) {
+      this.root.classList.toggle('bv-phone', phone);
+      if (!phone) this.toggleLeft(false);
+      this.updateAskState();
+    }
+    this.reader.style.width = phone ? '' : `${this.readerWidth()}px`;
+    if (phone) return this.engine.setInsets(0, 0, instant);
     const gap = 14;
     let l = this.left.offsetParent ? this.left.offsetWidth + gap : 0;
     if (this.chatOn && this.aiDock.offsetParent) l = this.aiDock.offsetLeft - 14 + this.aiDock.offsetWidth + gap;
     let r = 0;
     if (this.reading >= 0) r = this.readerWidth() + gap;
     else if (this.s.panel) r = this.right.offsetWidth + gap;
-    this.reader.style.width = `${this.readerWidth()}px`;
     this.engine.setInsets(l, r, instant);
   }
   readerWidth() {
@@ -366,6 +388,7 @@ export class BrainUI {
       });
     } else body.append(h('p', { class: 'bv-muted' }, 'Note preview shows inside Obsidian.'));
     this.root.classList.add('bv-reading');
+    if (this.phone()) { this.toggleLeft(false); this.togglePop(null); this.ask.blur(); }
     this.updateInsets();
     this.root.focus({ preventScroll: true });
   }
@@ -598,6 +621,7 @@ export class BrainUI {
     const cur = this.pop || null;
     const next = which === cur ? null : which;
     this.pop = next;
+    if (next && this.phone()) { this.toggleLeft(false); this.togglePanel(false); }
     this.filterPop.classList.toggle('on', next === 'filter');
     this.exportPop.classList.toggle('on', next === 'export');
     this.aiPop.classList.toggle('on', next === 'ai');
@@ -672,7 +696,7 @@ export class BrainUI {
 
   updateAskState() {
     const has = !!this.getKey();
-    this.ask.placeholder = has ? 'Ask anything, or hold M to talk…' : 'Ask your brain…  (add a key with ⚙)';
+    this.ask.placeholder = !has ? 'Ask your brain…  (add a key with ⚙)' : this.phone() ? 'Ask anything, or tap the mic…' : 'Ask anything, or hold M to talk…';
     this.gearBtn.classList.toggle('need', !has);
   }
 

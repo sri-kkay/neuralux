@@ -182,11 +182,6 @@
   background: rgba(8,12,16,.9); border: 1px solid color-mix(in srgb, var(--bv-accent) 50%, transparent); opacity: 0; pointer-events: none; transition: all .3s; }
 .bv-toast.on { opacity: 1; transform: translate(-50%, 0); }
 
-@media (max-width: 760px) {
-  .bv-left { display: none; }
-  .bv-search { width: 150px; }
-  .bv-btn span:not(.bv-ico) { display: none; }
-}
 
 /* note reader */
 .bv-reader { --c: var(--bv-accent); position: absolute; z-index: 3; right: 14px; top: calc(var(--bv-top, 12px) + 44px); bottom: 14px; width: 420px;
@@ -382,7 +377,6 @@ body.bv-focus.is-hidden-frameless:not(.is-fullscreen) .bv-root { --bv-top: calc(
 .bv-model.on b { color: #fff; }
 .bv-ai-note { margin-top: 12px; padding-top: 9px; border-top: 1px solid var(--bv-line); color: var(--bv-muted); font-size: 11px; line-height: 1.45; }
 .bv-ai-note a { color: var(--bv-accent); }
-@media (max-width: 760px) { .bv-ai { left: 14px; width: calc(100% - 28px); } .bv-brand { width: auto; } }
 .bv-mic { all: unset; cursor: pointer; width: 28px; height: 28px; flex: none; border-radius: 9px; display: grid; place-items: center; color: #8a95a1; position: relative; transition: color .2s, background .2s; }
 .bv-mic svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; position: relative; }
 .bv-mic:hover { color: #fff; background: rgba(255,255,255,.05); }
@@ -390,3 +384,48 @@ body.bv-focus.is-hidden-frameless:not(.is-fullscreen) .bv-root { --bv-top: calc(
 .bv-mic.rec { color: #fff; }
 .bv-mic.rec::before { opacity: .9; box-shadow: 0 0 calc(8px + var(--lvl, 0) * 20px) #ff4d5e; }
 .bv-mic.busy { color: var(--bv-accent); animation: bv-pulse 1.2s ease-in-out infinite; }
+
+/* ---- phones (Obsidian mobile, or any pane under 760px wide) ---- */
+.bv-phone-only { display: none !important; }
+.bv-phone .bv-phone-only { display: inline-flex !important; }
+.bv-phone .bv-desk-only { display: none !important; }
+.bv-phone .bv-top { left: 10px; right: 10px; gap: 6px; }
+.bv-phone .bv-brand { width: auto; min-width: 0; gap: 8px; }
+.bv-phone .bv-brand-txt { min-width: 0; max-width: 34vw; }
+.bv-phone .bv-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+.bv-phone .bv-sub { display: none; }
+.bv-phone .bv-btn { width: 34px; height: 34px; padding: 0; justify-content: center; }
+.bv-phone .bv-btn span:not(.bv-ico) { display: none; }
+.bv-phone .bv-btn .bv-ico svg { width: 16px; height: 16px; }
+
+/* ask box: full width under the top bar; the chat never covers more than ~40% */
+.bv-phone .bv-ai { left: 10px; right: 10px; width: auto; top: calc(var(--bv-top, 12px) + 46px); }
+.bv-phone .bv-ask { height: 44px; }
+.bv-phone .bv-ask-in { font-size: 16px; } /* 16px stops iOS zooming in on focus */
+.bv-phone .bv-mic, .bv-phone .bv-ask-go { width: 34px; height: 34px; }
+.bv-phone .bv-chat-card { max-height: 42vh; }
+.bv-phone.bv-reading .bv-ai { display: none; }
+
+/* side panels become bottom sheets */
+.bv-phone .bv-panel { top: auto; bottom: 10px; left: 10px; right: 10px; width: auto; max-height: 56%;
+  border-radius: 18px; padding: 14px 16px 16px; background: rgba(9, 13, 17, .92);
+  transform: translateY(calc(100% + 24px)); opacity: 0; pointer-events: none;
+  transition: transform .4s cubic-bezier(.2,.8,.2,1), opacity .25s; }
+.bv-phone .bv-panel::before { content: ''; display: block; width: 36px; height: 4px; border-radius: 4px; margin: -4px auto 8px; background: rgba(255,255,255,.18); }
+.bv-phone.bv-left-open .bv-left, .bv-phone.bv-panel-open:not(.bv-reading) .bv-right { transform: none; opacity: 1; pointer-events: auto; }
+.bv-phone .bv-topn, .bv-phone .bv-area { min-height: 34px; }
+.bv-phone .bv-h .bv-link { height: 26px; padding: 0 11px !important; font-size: 11px; }
+
+/* pop-overs span the width */
+.bv-phone .bv-pop { left: 10px !important; right: 10px; width: auto; top: calc(var(--bv-top, 12px) + 46px); max-height: calc(100% - var(--bv-top, 12px) - 60px); }
+
+/* note reader: a sheet from the bottom, nearly full height */
+.bv-phone .bv-reader { left: 8px; right: 8px; width: auto; top: calc(var(--bv-top, 12px) + 46px); bottom: 8px;
+  transform: translateY(calc(100% + 30px)); border-radius: 18px; }
+.bv-phone.bv-reading .bv-reader { transform: none; }
+.bv-phone .bv-rbtn { width: 36px; height: 36px; }
+
+/* time travel bar */
+.bv-phone .bv-timebar { width: calc(100% - 20px); gap: 8px; bottom: 12px; }
+.bv-phone .bv-tinfo { min-width: 74px; }
+.bv-phone .bv-tip { display: none; }

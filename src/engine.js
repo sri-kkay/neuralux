@@ -279,7 +279,9 @@ export class BrainEngine {
     root.appendChild(canvas);
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // Phones and tablets: a little less resolution and dust keeps it smooth.
+    this.lite = !!window.matchMedia?.('(pointer: coarse)').matches;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.lite ? 1.5 : 2));
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.05, 400);
     this.camera.position.set(6, 1.2, 10.5);
@@ -355,13 +357,20 @@ export class BrainEngine {
     });
     canvas.addEventListener('pointerleave', () => (this.mouse.x = -1e4));
     canvas.addEventListener('pointerdown', (e) => {
+      // Touch has no hover: work out what's under the finger right now, with a bigger target.
+      const b = canvas.getBoundingClientRect();
+      this.mouse.x = e.clientX - b.left;
+      this.mouse.y = e.clientY - b.top;
+      this.touch = e.pointerType !== 'mouse';
+      this.mouse.down = null;
+      this.updateHover();
       this.mouse.down = [e.clientX, e.clientY];
       this.mouse.downHover = this.hover;
     });
     canvas.addEventListener('pointerup', (e) => {
       const d = this.mouse.down;
       this.mouse.down = null;
-      if (!d || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > 5) return;
+      if (!d || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > (this.touch ? 12 : 5)) return;
       const i = this.mouse.downHover ?? -1;
       if (i >= 0) this.hooks.onOpen?.(i, e);
       else this.hooks.onBackground?.(e);
@@ -388,7 +397,7 @@ export class BrainEngine {
     this.N = N;
     const body = buildBody(7, 0.7);
     const B = body.kind.length;
-    const DUST_BUDGET = Math.max(30000, Math.min(80000, N * 420));
+    const DUST_BUDGET = Math.max(30000, Math.min(80000, N * 420)) * (this.lite ? 0.55 : 1);
     const w = d.notes.map((n) => 1 + 0.6 * Math.sqrt(n.deg));
     const ws = w.reduce((a, b) => a + b, 0) || 1;
     const dustOf = [];
@@ -1236,7 +1245,7 @@ export class BrainEngine {
 
   updateHover() {
     const mx = this.mouse.x, my = this.mouse.y;
-    let best = -1, bd = 15 * 15;
+    let best = -1, bd = this.touch ? 30 * 30 : 15 * 15;
     if (this.mouse.down) return;
     if (mx > -1e3 && this.s.showNotes) {
       const q = [0, 0, 0];
