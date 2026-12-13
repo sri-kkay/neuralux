@@ -1,31 +1,6 @@
-// Custom shapes: each returns sample(r) -> [x, y, z], a point on or in the shape,
+// Shape forms (Sphere, Donut, DNA, Text): each returns sample(r) -> [x, y, z], a point on or in the shape,
 // sized to sit where the brain sits (about 6 units tall, centred on the origin).
 import { gauss, randDir } from './shapes.js';
-
-export const SHAPES = [
-  { id: 'heart', name: 'Heart' },
-  { id: 'sphere', name: 'Sphere' },
-  { id: 'donut', name: 'Donut' },
-  { id: 'helix', name: 'DNA' },
-  { id: 'star', name: 'Star' },
-  { id: 'text', name: 'Text' },
-  { id: 'image', name: 'Image' },
-];
-
-const heartF = (x, y, z) => {
-  // classic heart surface, y up
-  const a = x * x + (9 / 4) * z * z + y * y - 1;
-  return a * a * a - x * x * y * y * y - (9 / 80) * z * z * y * y * y;
-};
-
-function heart(r) {
-  for (;;) {
-    const x = (r() * 2 - 1) * 1.3, y = (r() * 2 - 1) * 1.3, z = (r() * 2 - 1) * 0.85;
-    const f = heartF(x, y, z);
-    // keep the inside, weighted toward the skin so the outline reads clearly
-    if (f < 0 && (f > -0.04 || r() < 0.25)) return [x * 2.4, y * 2.4 + 0.25, z * 2.4];
-  }
-}
 
 function sphere(r) {
   const d = randDir(r);
@@ -51,20 +26,7 @@ function helix(r) {
   return [Math.cos(a + s) * 1.25 + j(), y + j(), Math.sin(a + s) * 1.25 + j()];
 }
 
-function star(r) {
-  for (;;) {
-    const x = (r() * 2 - 1) * 2.9, y = (r() * 2 - 1) * 2.9;
-    const th = Math.atan2(y, x) - Math.PI / 2;
-    const k = ((th / ((Math.PI * 2) / 5)) % 1 + 1) % 1; // 0..1 across one point
-    const edge = 1.15 + (2.9 - 1.15) * Math.abs(1 - 2 * k) ** 1.6;
-    const d = Math.hypot(x, y);
-    if (d > edge) continue;
-    const thick = 0.75 * (1 - d / 2.9) + 0.12;
-    return [x, y, (r() * 2 - 1) * thick];
-  }
-}
-
-// Flat shapes from a pixel mask (text or a picture): sample a lit pixel, add depth.
+// Flat shapes from a pixel mask (text): sample a lit pixel, add depth.
 function maskSampler(mask) {
   const { w, h, pts } = mask;
   const scale = 6.4 / Math.max(w, h * 1.2);
@@ -75,8 +37,8 @@ function maskSampler(mask) {
   };
 }
 
-// Pixels of `canvas` that count as "inside": opaque ones, or, for a picture with
-// no transparency, the ones that differ from the background (the corner colour).
+// Pixels of `canvas` that count as "inside": opaque ones, or, with no
+// transparency, the ones that differ from the background (the corner colour).
 export function maskFromCanvas(cv) {
   const { width: w, height: h } = cv;
   const px = cv.getContext('2d').getImageData(0, 0, w, h).data;
@@ -107,26 +69,8 @@ export function textMask(text) {
   return maskFromCanvas(cv);
 }
 
-// Loads a picture (data URL) into a mask, at most 220 px on its long side.
-export function imageMask(url) {
-  return new Promise((res) => {
-    const img = new Image();
-    img.onload = () => {
-      const k = Math.min(1, 220 / Math.max(img.width, img.height));
-      const cv = document.createElement('canvas');
-      cv.width = Math.max(1, Math.round(img.width * k));
-      cv.height = Math.max(1, Math.round(img.height * k));
-      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-      res(maskFromCanvas(cv));
-    };
-    img.onerror = () => res(null);
-    img.src = url;
-  });
-}
-
 // spec: { kind, mask } -> { sample, flat }
 export function makeShape(kind, mask) {
-  if ((kind === 'text' || kind === 'image') && mask) return { sample: maskSampler(mask), flat: true };
-  const fn = { heart, sphere, donut, helix, star }[kind] || heart;
-  return { sample: fn, flat: kind === 'star' };
+  if (kind === 'text' && mask) return { sample: maskSampler(mask), flat: true };
+  return { sample: { sphere, donut, helix }[kind] || sphere, flat: false };
 }

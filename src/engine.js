@@ -545,9 +545,9 @@ export class BrainEngine {
   }
 
   getLayout(id) {
-    const key = `${id}|${this.s.clusterBy}|${this.s.spread.toFixed(3)}${id === 'shape' ? '|' + (this.shapeKey || '') : ''}`;
+    const key = `${id}|${this.s.clusterBy}|${this.s.spread.toFixed(3)}${id === 'text' ? '|' + (this.shapeKey || '') : ''}`;
     if (!this.layoutCache.has(key)) {
-      const ctx = { ...this.ctxBase, spread: this.s.spread, groups: this.groups(), shape: this.shapeObj };
+      const ctx = { ...this.ctxBase, spread: this.s.spread, groups: this.groups(), textShape: this.textShape };
       this.layoutCache.set(key, layout(id, ctx));
     }
     return this.layoutCache.get(key);
@@ -1024,13 +1024,13 @@ export class BrainEngine {
     };
   }
 
-  // Swap the custom shape; if it's on screen, morph into the new one.
-  setShape(kind, mask, key) {
-    this.shapeObj = makeShape(kind, mask);
-    this.shapeKey = key || kind;
+  // New words for the Text form; if it's on screen, morph into them.
+  setTextShape(mask, key) {
+    this.textShape = makeShape('text', mask);
+    this.shapeKey = key;
     if (!this.d || this.trans) return;
-    if (this.s.form === 'shape') this.morphTo('shape', 1.8);
-    else if (this.s.form === 'brain' && this.s.lastLayout === 'shape') {
+    if (this.s.form === 'text') this.morphTo('text', 1.8);
+    else if (this.s.form === 'brain' && this.s.lastLayout === 'text') {
       this.settle('brain');
       this.setMix(this.s.mix);
     }

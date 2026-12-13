@@ -12,7 +12,10 @@ export const FORMS = [
   { id: 'year', name: 'Year' },
   { id: 'radial', name: 'Radial' },
   { id: 'galaxy', name: 'Galaxy' },
-  { id: 'shape', name: 'Shape' },
+  { id: 'sphere', name: 'Sphere' },
+  { id: 'donut', name: 'Donut' },
+  { id: 'helix', name: 'DNA' },
+  { id: 'text', name: 'Text' },
 ];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -268,12 +271,11 @@ function brain(ctx) {
   return { pos, anchors, camera: { target: [0, 0.45, 0], dist: 14.2, polar: 1.5 }, linkAlpha: 0.05, labelCenter: BRAIN_C };
 }
 
-// Your own shape (heart, DNA, your name, a logo...), split into areas like the brain.
-function shape(ctx) {
+// A shape (sphere, donut, DNA, your own words), split into areas like the brain.
+function shape(ctx, sh) {
   const { N, P, dustOf } = ctx;
   const pos = new Float32Array(P * 3);
   const r = rng(13);
-  const sh = ctx.shape || makeShape('heart');
   const reg = fillRegions(ctx, sh.sample, r);
   const { take, areaOf } = reg;
   for (let i = 0; i < N; i++) {
@@ -579,7 +581,13 @@ function galaxy(ctx) {
   return { pos, anchors, camera: { target: [0, 0, 0], dist: M * S * 2.2, polar: 1.17 }, linkAlpha: 0.3, nebula };
 }
 
-const FNS = { brain, clusters, timeline, blocks, orbs, year, radial, galaxy, shape };
+const FNS = {
+  brain, clusters, timeline, blocks, orbs, year, radial, galaxy,
+  sphere: (ctx) => shape(ctx, makeShape('sphere')),
+  donut: (ctx) => shape(ctx, makeShape('donut')),
+  helix: (ctx) => shape(ctx, makeShape('helix')),
+  text: (ctx) => shape(ctx, ctx.textShape || makeShape('sphere')),
+};
 export function layout(id, ctx) {
   return (FNS[id] || brain)(ctx);
 }

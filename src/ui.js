@@ -3,7 +3,7 @@
 import { BrainEngine } from './engine.js';
 import { FORMS, fmtMonth } from './layouts.js';
 import { THEMES, USER_COLORS } from './themes.js';
-import { SHAPES, textMask, imageMask } from './custom.js';
+import { textMask } from './custom.js';
 import { Assistant, MODELS, renderAnswer } from './assistant.js';
 
 export const DEFAULTS = {
@@ -13,7 +13,7 @@ export const DEFAULTS = {
   turning: true, speed: 1, pointSize: 1, glow: 1, brightness: 1,
   panel: true, scan: true,
   activity: true, clickOpens: 'reader', lapse: 20,
-  shape: 'heart', shapeText: '', shapeImage: null,
+  shapeText: '',
   aiModel: 'claude-haiku-5-5',
   filters: { tags: [], folders: [], created: 'all', edited: 'any', links: 'all' },
 };
@@ -79,6 +79,13 @@ export class BrainUI {
   //         getSecret(key), setSecret(key, value) for the API key on this device }
   constructor(container, settings, host) {
     this.s = Object.assign({}, DEFAULTS, settings || {});
+    // 1.1 had one "Shape" form with a sub-picker; those shapes are forms now.
+    const fix = (f) => (f === 'shape' ? (['sphere', 'donut', 'helix', 'text'].includes(this.s.shape) ? this.s.shape : 'brain') : f);
+    this.s.form = fix(this.s.form);
+    this.s.lastLayout = fix(this.s.lastLayout) === 'brain' ? 'clusters' : fix(this.s.lastLayout);
+    if (!FORMS.some((f) => f.id === this.s.form)) this.s.form = 'brain';
+    delete this.s.shape;
+    delete this.s.shapeImage;
     this.s.filters = Object.assign({}, NO_FILTERS, this.s.filters || {});
     this.excerpts = new Map();
     this.host = host;
@@ -122,7 +129,7 @@ export class BrainUI {
     this.updateTimeLabel(d.newest);
     this.applyFilter();
     this.renderFilters();
-    if (this.s.shape === 'text' && !this.s.shapeText) this.loadShape();
+    if (!this.s.shapeText) this.loadShape();
   }
 
   // ---- activity -----------------------------------------------------------
@@ -792,20 +799,14 @@ export class BrainUI {
 
     R.append(h('div', { class: 'bv-h' }, 'Form'));
     const forms = h('div', { class: 'bv-grid4' });
-    FORMS.forEach((f, k) => forms.append(h('button', { class: 'bv-form' + (s.form === f.id ? ' on' : ''), 'data-form': f.id, onclick: () => this.setForm(f.id) }, f.name, h('sup', {}, String(k + 1)))));
+    FORMS.forEach((f, k) => forms.append(h('button', { class: 'bv-form' + (s.form === f.id ? ' on' : ''), 'data-form': f.id, onclick: () => this.setForm(f.id) }, f.name, k < 10 ? h('sup', {}, String((k + 1) % 10)) : '')));
     R.append(forms);
-
-    R.append(h('div', { class: 'bv-h' }, 'Shape', h('em', { class: 'bv-h-note' }, `form ${FORMS.findIndex((f) => f.id === 'shape') + 1}`)));
-    const shapes = h('div', { class: 'bv-grid4' });
-    for (const sh of SHAPES) shapes.append(h('button', { class: 'bv-form' + (s.form === 'shape' && s.shape === sh.id ? ' on' : ''), onclick: () => (sh.id === 'image' && !s.shapeImage ? this.pickImage() : this.setShape(sh.id)) }, sh.name));
-    R.append(shapes);
-    if (s.shape === 'text') {
+    if (s.form === 'text' || (s.form === 'brain' && s.lastLayout === 'text')) {
       const inp = h('input', { class: 'bv-input', placeholder: 'Your name, a word…', value: s.shapeText, maxlength: 24, spellcheck: 'false' });
       inp.addEventListener('keydown', (e) => e.stopPropagation());
-      inp.addEventListener('change', () => { s.shapeText = inp.value.trim(); this.setShape('text'); });
+      inp.addEventListener('change', () => { s.shapeText = inp.value.trim(); this.save(); this.loadShape(); });
       R.append(h('div', { class: 'bv-shape-opt' }, inp));
     }
-    if (s.shape === 'image') R.append(h('div', { class: 'bv-shape-opt' }, h('button', { class: 'bv-wide', onclick: () => this.pickImage() }, s.shapeImage ? 'Choose another picture…' : 'Choose a picture…'), h('div', { class: 'bv-pop-sub' }, 'Logos and silhouettes work best: a clear shape on a plain or transparent background.')));
 
     const altName = () => FORMS.find((f) => f.id === (s.form === 'brain' ? s.lastLayout : s.form)).name;
     this.mixSlider = this.slider('Brain', altName(), 0, 1, s.form === 'brain' ? s.mix : 1, (v) => {
@@ -840,7 +841,7 @@ export class BrainUI {
     R.append(this.slider('Point size', null, 0.3, 2.5, s.pointSize, (v) => (this.s.pointSize = v), (v) => `${Math.round(v * 100)}%`).el);
     R.append(this.slider('Glow', null, 0, 2.5, s.glow, (v) => (this.s.glow = v), (v) => `${Math.round(v * 100)}%`).el);
     R.append(this.slider('Brightness', null, 0.3, 2.5, s.brightness, (v) => (this.s.brightness = v), (v) => `${Math.round(v * 100)}%`).el);
-    R.append(h('div', { class: 'bv-keys' }, `Keys: 1–${FORMS.length} forms · / search · T time travel · V view · F focus · Esc close`));
+    R.append(h('div', { class: 'bv-keys' }, `Keys: 1–9, 0 forms · / search · T time travel · V view · F focus · Esc close`));
   }
 
   slider(label, right, min, max, val, on, fmt, accent = false, onEnd) {
@@ -960,48 +961,10 @@ export class BrainUI {
     return dd === 1 ? 'yesterday' : `${dd} days ago`;
   }
 
-  // ---- custom shape -------------------------------------------------------
-  async loadShape() {
-    const s = this.s;
-    let mask = null, key = s.shape;
-    if (s.shape === 'text') {
-      mask = textMask(s.shapeText || (this.d?.title ?? 'Brain'));
-      key = 'text:' + (s.shapeText || '');
-    } else if (s.shape === 'image' && s.shapeImage) {
-      mask = await imageMask(s.shapeImage);
-      key = 'image:' + s.shapeImage.length + ':' + s.shapeImage.slice(-24);
-    }
-    this.engine.setShape(s.shape, mask, key);
-  }
-  setShape(kind) {
-    this.s.shape = kind;
-    this.save();
-    this.loadShape().then(() => {
-      if (this.s.form !== 'shape') this.setForm('shape');
-    });
-    this.renderRight();
-  }
-  pickImage() {
-    const inp = h('input', { type: 'file', accept: 'image/*' });
-    inp.addEventListener('change', () => {
-      const f = inp.files?.[0];
-      if (!f) return;
-      const rd = new FileReader();
-      rd.onload = () => {
-        // keep it small: settings are saved as JSON
-        const img = new Image();
-        img.onload = () => {
-          const k = Math.min(1, 256 / Math.max(img.width, img.height));
-          const cv = h('canvas', { width: Math.round(img.width * k), height: Math.round(img.height * k) });
-          cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-          this.s.shapeImage = cv.toDataURL('image/png');
-          this.setShape('image');
-        };
-        img.src = rd.result;
-      };
-      rd.readAsDataURL(f);
-    });
-    inp.click();
+  // ---- text form ----------------------------------------------------------
+  loadShape() {
+    const t = this.s.shapeText || (this.d?.title ?? 'Brain');
+    this.engine.setTextShape(textMask(t), 'text:' + t);
   }
 
   // ---- time travel --------------------------------------------------------
@@ -1164,8 +1127,8 @@ export class BrainUI {
     if (e.key === '/') {
       e.preventDefault();
       this.search.focus();
-    } else if (/^[1-9]$/.test(e.key) && FORMS[+e.key - 1]) {
-      this.setForm(FORMS[+e.key - 1].id);
+    } else if (/^[0-9]$/.test(e.key) && FORMS[(+e.key + 9) % 10]) {
+      this.setForm(FORMS[(+e.key + 9) % 10].id);
     } else if (e.key === 't' || e.key === 'T') this.toggleTime();
     else if (e.key === 'v' || e.key === 'V') this.togglePanel();
     else if (e.key === 'f' || e.key === 'F') this.toggleFocus();
