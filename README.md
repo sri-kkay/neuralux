@@ -9,6 +9,7 @@
 - **12 forms.** Brain, Clusters, Timeline, Blocks, Orbs, Year, Radial, Galaxy, Sphere, Donut, DNA and Text. Press `1`–`9` and `0` for the first ten, and the particles fly between them.
 - **Hover to read.** Hover a point to see the start of the note, its tags and when you last edited it. Click to open it in the side reader, or set clicks to open the note itself.
 - **Ask your brain.** Ask a question in plain words and Claude answers from your notes, citing them. Cited notes light up in the brain; click one to fly to it. Uses your own Anthropic API key (gear next to the title), stored on your device only, never in the vault. Each question sends only the few notes that match it.
+- **Recap week.** Click *Recap week* next to Recently active: everything you edited in the last 7 days lights up, and the assistant sums up the week in 3 bullets plus what looks unfinished.
 - **Ask by voice.** Click the mic or hold `M`, speak, let go. Whisper turns it into text on your device (one-time 41 MB download, no audio leaves your computer), then it's asked like a typed question.
 - **Jump to a note.** Typing in the same box lists matching notes; press `↓` then `Enter` to fly to one. Start with `#` to match a tag.
 - **Filters.** Narrow the view by tag, folder, when a note was made or edited, or how many links it has. Everything else fades out.

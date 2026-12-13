@@ -420,7 +420,8 @@ export class BrainUI {
     scan.append(top);
     const recent = [...d.notes.keys()].filter((i) => this.ago(d.notes[i].mtime)).sort((a, b) => d.notes[b].mtime - d.notes[a].mtime).slice(0, 4);
     if (recent.length) {
-      scan.append(h('div', { class: 'bv-h' }, 'Recently active'));
+      scan.append(h('div', { class: 'bv-h bv-row' }, h('span', {}, 'Recently active'),
+        h('button', { class: 'bv-link bv-recap', title: 'Light up this week and sum it up', onclick: () => this.recap() }, 'Recap week')));
       const ra = h('div', { class: 'bv-top5' });
       for (const i of recent) {
         const n = d.notes[i];
@@ -709,19 +710,44 @@ export class BrainUI {
     return this.nameIdx.get(last) ?? -1;
   }
 
-  async send() {
-    const q = this.ask.value.trim();
+  // Light up every note edited in the last 7 days and have the assistant
+  // sum up the week from them.
+  recap() {
+    if (!this.d || this.busy) return;
+    const since = Date.now() - 7 * 864e5;
+    const week = [...this.d.notes.keys()].filter((i) => (this.d.notes[i].mtime ?? 0) >= since)
+      .sort((a, b) => this.d.notes[b].mtime - this.d.notes[a].mtime);
+    this.aiLit = new Set(week);
+    this.applyFilter();
+    this.renderLeft();
+    week.slice(0, 12).forEach((i) => this.engine.flash(i));
+    if (!week.length) {
+      this.openChat(true);
+      this.chat.append(h('div', { class: 'bv-msg bv-bot' }, h('div', { class: 'bv-ans' }, h('p', {}, 'Nothing was edited in the last 7 days.'))));
+      return;
+    }
+    this.send({
+      show: `Recap my week (${week.length} note${week.length === 1 ? '' : 's'} edited)`,
+      question: `Recap my last 7 days from the notes I edited (newest first). Give exactly 3 short bullets on what I worked on, each citing the notes it comes from. Then one line starting with "Unfinished:" naming anything that looks left open. ${week.length > 20 ? `Only the ${20} most recent of ${week.length} edited notes are included.` : ''}`,
+      notes: week.slice(0, 20),
+      chars: 2500,
+      keepLit: true,
+    });
+  }
+
+  async send(opt = {}) {
+    const q = opt.question || this.ask.value.trim();
     if (!q || this.busy || !this.d) return;
     const apiKey = this.getKey();
     if (!apiKey) {
       this.togglePop(this.pop === 'ai' ? 'ai' : 'ai');
       return;
     }
-    this.ask.value = '';
+    if (!opt.question) this.ask.value = '';
     this.onSearch();
     this.results.classList.remove('on');
     this.openChat(true);
-    const you = h('div', { class: 'bv-msg bv-you' }, q);
+    const you = h('div', { class: 'bv-msg bv-you' }, opt.show || q);
     const body = h('div', { class: 'bv-ans' }, h('div', { class: 'bv-typing' }, h('i'), h('i'), h('i')));
     const used = h('div', { class: 'bv-used' });
     const bot = h('div', { class: 'bv-msg bv-bot' }, body, used);
@@ -740,11 +766,14 @@ export class BrainUI {
     };
     try {
       const res = await this.assistant.ask(this.d, q, {
-        open: this.reading,
+        open: opt.notes ? -1 : this.reading,
+        notes: opt.notes,
+        chars: opt.chars,
         model: this.s.aiModel,
         apiKey,
         on: {
           picked: (ids) => {
+            if (opt.keepLit) return;
             // Light up what's being read while the answer streams.
             this.aiLit = new Set(ids);
             this.applyFilter();
@@ -760,11 +789,11 @@ export class BrainUI {
       // Cited notes win; if none were cited, keep the notes it read lit.
       const cited = [...new Set([...body.querySelectorAll('.bv-ai-link')].map((a) => +a.dataset.i))];
       const lit = cited.length ? cited : res.picked;
-      this.aiLit = new Set(lit);
+      if (!opt.keepLit) this.aiLit = new Set(lit);
       this.applyFilter();
       this.renderLeft();
       lit.forEach((i) => this.engine.flash(i));
-      if (cited.length) this.engine.peek(cited[0]);
+      if (cited.length && !opt.keepLit) this.engine.peek(cited[0]);
       used.append(h('span', {}, cited.length ? 'From' : 'Read'),
         ...lit.slice(0, 6).map((i) => {
           const n = this.d.notes[i], c = this.engine.areaColorHex(n.area);

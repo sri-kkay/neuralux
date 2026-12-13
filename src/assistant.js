@@ -101,14 +101,16 @@ export class Assistant {
   }
 
   // Streams an answer. on.text(full) as it grows; resolves with {text, picked, stop}.
-  async ask(d, question, { open = -1, model, apiKey, on }) {
-    const picked = await this.pick(d, question, open);
+  // notes: use these notes instead of searching (e.g. the week's recap).
+  async ask(d, question, { open = -1, model, apiKey, on, notes = null, chars = NOTE_CHARS }) {
+    const picked = notes || (await this.pick(d, question, open));
     on.picked?.(picked);
     const ctx = [];
     for (const i of picked) {
       const n = d.notes[i];
-      const t = (await this.body(n)).slice(0, NOTE_CHARS);
-      ctx.push(`<note title="${n.name.replace(/"/g, "'")}" folder="${n.folder}" area="${n.area}">\n${t}\n</note>`);
+      const t = (await this.body(n)).slice(0, chars);
+      const when = n.mtime ? ` edited="${new Date(n.mtime).toDateString()}"` : '';
+      ctx.push(`<note title="${n.name.replace(/"/g, "'")}" folder="${n.folder}" area="${n.area}"${when}>\n${t}\n</note>`);
     }
     const lead = open >= 0 ? `The user has [[${d.notes[open].name}]] open right now.\n\n` : '';
     const user = { role: 'user', content: `${ctx.join('\n\n')}\n\n${lead}Question: ${question}` };
