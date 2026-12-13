@@ -535,7 +535,7 @@ export class BrainEngine {
     this.camera.position.set(9, 3.5, 15);
     this.camAnim = null;
     this.flyCamera(first.camera, 3.6);
-    this.writeLinkTargets();
+    this.upload(); // fly the dots to the saved form, not always the brain
     this.warmUp();
   }
 
