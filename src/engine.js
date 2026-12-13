@@ -749,6 +749,8 @@ export class BrainEngine {
     this.themeTarget = { bg0: lin(hexToRgb(th.bg[0])), bg1: lin(hexToRgb(th.bg[1])), star: lin(hexToRgb(th.stars)) };
     if (instant || !this.themeCur) this.themeCur = JSON.parse(JSON.stringify(this.themeTarget));
     this.root.style.setProperty('--bv-accent', th.accent);
+    this.root.style.setProperty('--bv-accent2', th.swatch[1]);
+    this.root.style.setProperty('--bv-accent3', th.swatch[2]);
     this.root.dataset.theme = this.s.theme;
     this.neb.dirty = true;
     this.recolor(1.1);
@@ -945,6 +947,11 @@ export class BrainEngine {
     this.writeLinkTargets();
   }
 
+  // Hold the opening animation (behind the welcome screen) until v = false.
+  holdIntro(v) {
+    this.hold = v;
+  }
+
   // Slider: 0 = brain, 1 = layout.
   setMix(v) {
     if (this.trans) {
@@ -1132,7 +1139,7 @@ export class BrainEngine {
     // 120/144 Hz screens: draw at most ~75 times a second. Looks the same, half the work.
     // In the background (mouse elsewhere, typing in a note): ~30 fps, so a fanless
     // laptop stays cool and the rest of Obsidian stays smooth.
-    const busy = this.hot || now - this.lastInput < 4000 || this.camAnim || this.trans || this.rec || this.root.classList.contains('bv-lapse-on') || this.root.contains(document.activeElement);
+    const busy = !this.hold && (this.hot || now - this.lastInput < 4000 || this.camAnim || this.trans || this.rec || this.root.classList.contains('bv-lapse-on') || this.root.contains(document.activeElement));
     if (this.last && now - this.last < (busy ? 13 : 30)) return;
     if (!busy && this.gov) { this.gov.t0 = now; this.gov.n = 0; } // only judge smoothness while it's in use
     this.govern(now);
@@ -1216,6 +1223,12 @@ export class BrainEngine {
       const p = Math.min(1, (this.t - this.colorAnim.t0) / this.colorAnim.dur);
       u.uColorMix.value = smooth(p);
       if (p >= 1) this.colorAnim = null;
+    }
+    if (this.hold) {
+      // Welcome screen is up: keep the intro waiting at its first frame.
+      if (this.trans) this.trans.t0 = this.t + 0.15;
+      if (this.camAnim) this.camAnim.t0 = this.t;
+      if (this.colorAnim) this.colorAnim.t0 = this.t;
     }
     if (this.trans) {
       const p = (this.t - this.trans.t0) / this.trans.dur;

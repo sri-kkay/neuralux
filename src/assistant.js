@@ -139,6 +139,14 @@ export class Assistant {
     return { text, picked, stop: msg.stop_reason };
   }
 
+  // One short answer, no streaming: the welcome screen's line about the week.
+  static async oneLine(apiKey, model, prompt) {
+    const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
+    const msg = await client.messages.create({ model, max_tokens: 600, output_config: { effort: 'low' }, messages: [{ role: 'user', content: prompt }] });
+    if (msg.stop_reason === 'refusal') return '';
+    return msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim().replace(/^["“]|["”]$/g, '');
+  }
+
   // Tiny request to check a key works.
   static async test(apiKey, model) {
     const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });

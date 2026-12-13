@@ -163,6 +163,12 @@ class BrainSettings extends PluginSettingTab {
       .addText((t) => t.setValue(this.plugin.cfg.areaProp).onChange(async (v) => { this.plugin.cfg.areaProp = v.trim() || 'area'; await this.plugin.saveSettings(); }));
     new Setting(c).setName('Excluded folders').setDesc('Comma-separated.')
       .addText((t) => t.setValue(this.plugin.cfg.exclude).onChange(async (v) => { this.plugin.cfg.exclude = v; await this.plugin.saveSettings(); }));
+    const locked = !!(this.app.loadLocalStorage ? this.app.loadLocalStorage('neuralux-lock') : localStorage.getItem('neuralux-lock'));
+    new Setting(c).setName('Lock').setDesc(locked ? 'Neuralux asks for a PIN, password or Touch ID when it opens. Forgot it? Turn it off here.' : 'Off. Turn it on from the ⚙ in the top-left corner of Neuralux.')
+      .addButton((b) => b.setButtonText('Turn lock off').setDisabled(!locked).onClick(() => {
+        if (this.app.saveLocalStorage) this.app.saveLocalStorage('neuralux-lock', null); else localStorage.removeItem('neuralux-lock');
+        this.display();
+      }));
     new Setting(c).setName('Reset view settings').addButton((b) => b.setButtonText('Reset').onClick(async () => { this.plugin.cfg.view = { ...DEFAULTS }; await this.plugin.saveSettings(); }));
   }
 }

@@ -19,6 +19,8 @@
 - **Your own words.** The Text form spells any word you type (your name, say) out of your notes. In every shape form, each group of notes gets its own region.
 - **6 themes.** Cosmos, Forest, Ember, Ice, Synthwave and Mono.
 - **Smooth on any computer.** It checks how fast your graphics chip is and, only if needed, renders a little softer so animations stay smooth. When you're working elsewhere in Obsidian it slows to 30 fps to keep your laptop cool.
+- **Welcome screen.** Opens with a greeting, a one-line recap of your week (written by Claude if you added a key), a note worth revisiting, your edit streak and your brain's size. Press Enter to fly in.
+- **Optional lock.** A PIN or password, plus Touch ID on Macs that have it. Only a salted hash is kept, on that device. It hides Neuralux, not your notes: they stay plain files.
 - **Works on your phone.** On Obsidian mobile the panels turn into bottom sheets, the ask box goes full width, and notes open as a full-height card. Tap a glowing dot to open it.
 
 | Text: your own words | Time-lapse |

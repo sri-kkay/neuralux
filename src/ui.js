@@ -5,6 +5,8 @@ import { FORMS, fmtMonth } from './layouts.js';
 import { THEMES, USER_COLORS } from './themes.js';
 import { textMask } from './custom.js';
 import { Assistant, MODELS, renderAnswer } from './assistant.js';
+import { h } from './dom.js';
+import { Welcome, lockGet, lockSet, makeLock, touchId } from './welcome.js';
 import { Recorder, transcribe } from './voice.js';
 
 export const DEFAULTS = {
@@ -15,6 +17,7 @@ export const DEFAULTS = {
   panel: true, scan: true,
   activity: true, clickOpens: 'reader', lapse: 20,
   shapeText: '',
+  name: '', welcome: true,
   aiModel: 'claude-haiku-5-5',
   filters: { tags: [], folders: [], created: 'all', edited: 'any', links: 'all' },
 };
@@ -63,17 +66,6 @@ const I = {
   spark: '<svg viewBox="0 0 24 24"><path d="M12 3Q13.3 10.7 21 12 13.3 13.3 12 21 10.7 13.3 3 12 10.7 10.7 12 3Z"/><circle cx="19" cy="5" r="1.6"/><circle cx="5.5" cy="18.5" r="1.1"/></svg>',
 };
 
-const h = (tag, attrs = {}, ...kids) => {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (k === 'class') el.className = v;
-    else if (k === 'html') el.innerHTML = v;
-    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (v !== undefined && v !== null && v !== false) el.setAttribute(k, v === true ? '' : v);
-  }
-  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : document.createTextNode(c));
-  return el;
-};
 const fmtDate = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
 export class BrainUI {
@@ -118,6 +110,10 @@ export class BrainUI {
     this.keys = (e) => this.onKey(e);
     this.root.tabIndex = 0;
     this.root.addEventListener('keydown', this.keys);
+    if (this.s.welcome !== false || lockGet(host)) {
+      this.engine.holdIntro(true);
+      this.welcome = new Welcome(this);
+    }
     this.keysUp = (e) => {
       if ((e.key === 'm' || e.key === 'M') && this.rec && this.heldM) this.stopVoice();
     };
@@ -129,7 +125,6 @@ export class BrainUI {
     this.d = d;
     this.engine.setData(d);
     this.renderLeft();
-    this.title.textContent = d.title;
     this.subtitle.textContent = `${d.stats.notes} notes · ${d.stats.links} links`;
     this.time.slider.min = d.oldest;
     this.time.slider.max = d.newest;
@@ -138,6 +133,7 @@ export class BrainUI {
     this.applyFilter();
     this.renderFilters();
     if (!this.s.shapeText) this.loadShape();
+    this.welcome?.setData();
   }
 
   // ---- activity -----------------------------------------------------------
@@ -196,7 +192,7 @@ export class BrainUI {
     const btn = (icon, label, on, cls = '') => h('button', { class: 'bv-btn ' + cls, onclick: on, title: label }, h('span', { class: 'bv-ico', html: I[icon] }), label ? h('span', {}, label) : null);
     this.viewBtn = btn('sliders', 'View', () => this.togglePanel(), 'bv-accent-btn');
     this.timeBtn = btn('clock', 'Time travel', () => this.toggleTime());
-    this.gearBtn = h('button', { class: 'bv-gear', title: 'Assistant settings', html: I.gear, onclick: () => this.togglePop('ai') });
+    this.gearBtn = h('button', { class: 'bv-gear', title: 'Settings', html: I.gear, onclick: () => this.togglePop('ai') });
     const top = h('div', { class: 'bv-top' },
       h('div', { class: 'bv-brand' }, h('div', { class: 'bv-logo', html: I.brain }), h('div', { class: 'bv-brand-txt' }, this.title, this.subtitle), this.gearBtn),
       h('div', { class: 'bv-spacer' }),
@@ -679,8 +675,10 @@ export class BrainUI {
       class: 'bv-model' + (this.s.aiModel === id ? ' on' : ''),
       onclick: () => { this.s.aiModel = id; this.save(); this.renderAiPop(); this.modelLabel.textContent = this.modelName(); },
     }, h('b', {}, name), h('span', {}, note))));
+    P.append(h('div', { class: 'bv-rhead' }, h('span', {}, 'Settings'), h('button', { class: 'bv-x', html: I.x, onclick: () => this.togglePop(null) })));
+    this.renderGeneral(P);
     P.append(
-      h('div', { class: 'bv-rhead' }, h('span', {}, 'Assistant settings'), h('button', { class: 'bv-x', html: I.x, onclick: () => this.togglePop(null) })),
+      h('div', { class: 'bv-h bv-h-sec' }, 'Assistant'),
       h('div', { class: 'bv-h' }, 'Anthropic API key'),
       h('div', { class: 'bv-keyrow' }, key, h('button', { class: 'bv-btn bv-accent-btn', onclick: save }, 'Save')),
       status,
@@ -691,7 +689,60 @@ export class BrainUI {
         'Get a key at ', h('a', { href: 'https://console.anthropic.com/settings/keys', target: '_blank' }, 'console.anthropic.com'),
         '. Each question sends the few notes that match it to Anthropic, billed to your key. The key is stored on this device only, not in your vault.'),
     );
-    setTimeout(() => key.focus(), 60);
+    if (!this.welcome) setTimeout(() => key.focus(), 60);
+  }
+
+  // Name, welcome screen and lock: the top of the settings pop-over.
+  renderGeneral(P) {
+    const s = this.s;
+    const name = h('input', { class: 'bv-key', placeholder: 'What should Neuralux call you?', value: s.name || '', maxlength: 40, spellcheck: 'false' });
+    name.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') name.blur(); });
+    name.addEventListener('change', () => { s.name = name.value.trim(); this.save(); this.welcome?.tick(); });
+    const seg = (opts, cur, pick) => h('div', { class: 'bv-seg' }, ...opts.map(([v, l]) => h('button', { class: cur === v ? 'on' : '', onclick: () => pick(v) }, l)));
+    P.append(
+      h('div', { class: 'bv-h' }, 'Your name'), name,
+      h('div', { class: 'bv-h' }, 'Welcome screen'),
+      seg([[true, 'Show'], [false, 'Skip']], s.welcome !== false, (v) => { s.welcome = v; this.save(); this.renderAiPop(); }),
+      h('div', { class: 'bv-h' }, 'Lock'),
+    );
+    const lock = lockGet(this.host);
+    const tid = touchId();
+    const cur = lock ? lock.kind : 'off';
+    const box = h('div', { class: 'bv-lockset' });
+    const setForm = (kind) => {
+      box.innerHTML = '';
+      if (kind === 'off') {
+        if (lock) { lockSet(this.host, null); this.flashToast('Lock off'); this.renderAiPop(); }
+        return;
+      }
+      const pin = kind === 'pin';
+      const mk = (ph) => h('input', { class: 'bv-key', type: 'password', placeholder: ph, autocomplete: 'off', inputmode: pin ? 'numeric' : null, maxlength: pin ? 12 : 128 });
+      const a = mk(pin ? 'New PIN (4+ digits)' : 'New password (6+ characters)');
+      const b = mk(pin ? 'Type it again' : 'Type it again');
+      const msg = h('div', { class: 'bv-pop-sub' }, 'Kept as a scrambled hash on this device only.');
+      const save = async () => {
+        const v = a.value;
+        if (pin ? !/^\d{4,12}$/.test(v) : v.length < 6) { msg.className = 'bv-pop-sub bad'; msg.textContent = pin ? 'Use 4 to 12 digits.' : 'Use at least 6 characters.'; return; }
+        if (v !== b.value) { msg.className = 'bv-pop-sub bad'; msg.textContent = 'They don\u2019t match.'; return; }
+        lockSet(this.host, await makeLock(kind, v, lock?.touch ?? !!tid));
+        this.flashToast(pin ? 'PIN lock on' : 'Password lock on');
+        this.renderAiPop();
+      };
+      for (const el of [a, b]) el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') save(); });
+      box.append(a, b, h('div', { class: 'bv-keyrow' }, h('button', { class: 'bv-btn bv-accent-btn', onclick: save }, lock?.kind === kind ? 'Change' : 'Turn on')), msg);
+      setTimeout(() => a.focus(), 30);
+    };
+    const lockSeg = seg([['off', 'Off'], ['pin', 'PIN'], ['password', 'Password']], cur, (v) => {
+      lockSeg.querySelectorAll('button').forEach((b, k) => b.classList.toggle('on', ['off', 'pin', 'password'][k] === v));
+      setForm(v);
+    });
+    lockSeg.classList.add('bv-lockseg');
+    P.append(lockSeg);
+    if (lock) {
+      P.append(h('div', { class: 'bv-pop-sub ok' }, `${lock.kind === 'pin' ? 'PIN' : 'Password'} asked each time Neuralux opens. Tap it again to change it.`));
+      if (tid) P.append(h('div', { class: 'bv-h' }, 'Touch ID'), seg([[true, 'On'], [false, 'Off']], !!lock.touch, (v) => { lockSet(this.host, { ...lock, touch: v }); this.renderAiPop(); }));
+    } else if (tid) P.append(h('div', { class: 'bv-pop-sub' }, 'Touch ID can unlock it too, once a PIN or password is set.'));
+    P.append(box);
   }
 
   updateAskState() {
@@ -1243,6 +1294,10 @@ export class BrainUI {
   }
 
   onKey(e) {
+    if (this.welcome) {
+      if (e.key === 'Enter') this.welcome.enter();
+      return;
+    }
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === '/') {
@@ -1273,6 +1328,7 @@ export class BrainUI {
     this.engine.paused = !v;
   }
   destroy() {
+    this.welcome?.destroy();
     this.assistant.stop();
     window.removeEventListener('keyup', this.keysUp);
     this.rec?.stop();
