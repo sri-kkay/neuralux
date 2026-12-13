@@ -80,6 +80,13 @@
 .bv-row { display: flex; justify-content: space-between; align-items: center; }
 .bv-link { all: unset; cursor: pointer; font-size: 11px; letter-spacing: 0; text-transform: none; color: var(--bv-muted); font-weight: 400; }
 .bv-link:hover { color: #fff; }
+/* small pill links in panel headings (Hide, Recap week): even padding around the text */
+.bv-root .bv-h .bv-link { display: inline-flex; align-items: center; height: 20px; padding: 0 8px !important; margin: -3px -4px -3px 0;
+  border-radius: 999px; background: rgba(255,255,255,.06) !important; border: 1px solid rgba(255,255,255,.06) !important; box-shadow: none !important;
+  font-size: 10px; line-height: 1; white-space: nowrap; flex: none; transition: background .2s, color .2s; }
+.bv-h.bv-row { gap: 8px; }
+.bv-h.bv-row > span { white-space: nowrap; min-width: 0; letter-spacing: .11em; }
+.bv-root .bv-h .bv-link:hover { background: rgba(255,255,255,.12) !important; color: #fff; }
 
 .bv-area { display: flex; align-items: center; gap: 9px; padding: 4px 6px; margin: 0 -6px; border-radius: 7px; cursor: pointer; transition: background .15s, opacity .25s; }
 .bv-area:hover { background: rgba(255,255,255,.05); }
