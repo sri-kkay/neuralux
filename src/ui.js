@@ -1295,7 +1295,8 @@ export class BrainUI {
 
   onKey(e) {
     if (this.welcome) {
-      if (e.key === 'Enter') this.welcome.enter();
+      if (this.welcome.focusKey(e)) return;
+      if (e.key === 'Enter' && !this.welcome.locked) this.welcome.enter();
       return;
     }
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;

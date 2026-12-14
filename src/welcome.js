@@ -141,9 +141,21 @@ export class Welcome {
       h('div', { class: 'bv-wl-glow' }),
       h('div', { class: 'bv-wl-inner' }, this.date, this.hi, this.sub, this.lockBox, this.cards, h('div', { class: 'bv-wl-foot' }, this.go, this.hint)));
     this.el.addEventListener('keydown', (e) => {
+      if (this.focusKey(e)) return;
       if (e.key === 'Enter' && !this.locked && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); this.enter(); }
       e.stopPropagation();
     });
+  }
+
+  // F toggles focus (full screen), Esc leaves it. In a password box F is a letter, so it types.
+  focusKey(e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    const inPw = e.target instanceof HTMLInputElement && e.target.inputMode !== 'numeric';
+    if ((e.key === 'f' || e.key === 'F') && !inPw) this.ui.toggleFocus();
+    else if (e.key === 'Escape' && this.ui.focusOn) this.ui.toggleFocus(false);
+    else return false;
+    e.preventDefault(); e.stopPropagation();
+    return true;
   }
 
   tick() {
@@ -185,7 +197,7 @@ export class Welcome {
         setTimeout(() => { inp.disabled = false; err.textContent = ''; inp.focus(); }, 30000);
       } else err.textContent = pin ? 'Wrong PIN.' : 'Wrong password.';
     };
-    inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') tryCode(); });
+    inp.addEventListener('keydown', (e) => { if (pin && this.focusKey(e)) return; e.stopPropagation(); if (e.key === 'Enter') tryCode(); });
     const tid = L.touch ? touchId() : null;
     const touchBtn = tid ? h('button', { class: 'bv-wl-touch', onclick: () => this.askTouch(tid, err) }, h('span', { html: ICON.finger }), 'Unlock with Touch ID') : null;
     B.append(...[
