@@ -147,11 +147,11 @@ export class Welcome {
     });
   }
 
-  // F toggles focus (full screen), Esc leaves it. In a password box F is a letter, so it types.
+  // F toggles focus (full screen), Esc leaves it. Not on the lock screen: F could be
+  // part of a password, so there the top-right focus button does it.
   focusKey(e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
-    const inPw = e.target instanceof HTMLInputElement && e.target.inputMode !== 'numeric';
-    if ((e.key === 'f' || e.key === 'F') && !inPw) this.ui.toggleFocus();
+    if ((e.key === 'f' || e.key === 'F') && !this.locked) this.ui.toggleFocus();
     else if (e.key === 'Escape' && this.ui.focusOn) this.ui.toggleFocus(false);
     else return false;
     e.preventDefault(); e.stopPropagation();
@@ -197,7 +197,7 @@ export class Welcome {
         setTimeout(() => { inp.disabled = false; err.textContent = ''; inp.focus(); }, 30000);
       } else err.textContent = pin ? 'Wrong PIN.' : 'Wrong password.';
     };
-    inp.addEventListener('keydown', (e) => { if (pin && this.focusKey(e)) return; e.stopPropagation(); if (e.key === 'Enter') tryCode(); });
+    inp.addEventListener('keydown', (e) => { if (this.focusKey(e)) return; e.stopPropagation(); if (e.key === 'Enter') tryCode(); });
     const tid = L.touch ? touchId() : null;
     const touchBtn = tid ? h('button', { class: 'bv-wl-touch', onclick: () => this.askTouch(tid, err) }, h('span', { html: ICON.finger }), 'Unlock with Touch ID') : null;
     B.append(...[
@@ -224,6 +224,7 @@ export class Welcome {
   unlock() {
     this.locked = false;
     this.ui.root.classList.remove('bv-locked');
+    this.ui.setFocusState(this.ui.focusOn);
     this.lockBox.innerHTML = '';
     if (this.ui.s.welcome === false) return this.enter();
     this.showCards();

@@ -114,6 +114,7 @@ export class BrainUI {
       this.engine.holdIntro(true);
       this.welcome = new Welcome(this);
     }
+    this.setFocusState(false);
     this.keysUp = (e) => {
       if ((e.key === 'm' || e.key === 'M') && this.rec && this.heldM) this.stopVoice();
     };
@@ -204,7 +205,6 @@ export class BrainUI {
       this.viewBtn,
       this.focusBtn = btn('eye', '', () => this.toggleFocus(), 'bv-icon-btn bv-focus-btn'),
     );
-    this.focusBtn.title = 'Focus (F)';
     this.scanBtn.title = 'Areas and brain scan';
     this.camBtn.title = 'Export picture or video';
     this.filterPop = h('div', { class: 'bv-pop bv-filter-pop' });
@@ -315,7 +315,8 @@ export class BrainUI {
     this.focusOn = !!on;
     this.focusBtn.classList.toggle('on', this.focusOn);
     this.focusBtn.querySelector('.bv-ico').innerHTML = this.focusOn ? I.eyeOff : I.eye;
-    this.focusBtn.title = this.focusOn ? 'Leave focus (F / Esc)' : 'Focus (F)';
+    const k = this.welcome?.locked ? '' : 'F / ';
+    this.focusBtn.title = this.focusOn ? `Leave focus (${k}Esc)` : `Focus${k ? ' (F)' : ''}`;
   }
   domFullscreen(v) {
     const on = v ?? !document.fullscreenElement;

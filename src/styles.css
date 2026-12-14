@@ -440,7 +440,7 @@ body.bv-focus.is-hidden-frameless:not(.is-fullscreen) .bv-root { --bv-top: calc(
 /* ---- welcome screen + lock ------------------------------------------------ */
 .bv-welcome-on > :not(.bv-top):not(.bv-welcome):not(.bv-canvas):not(.bv-ai-pop):not(.bv-toast) { opacity: 0 !important; pointer-events: none !important; }
 .bv-welcome-on .bv-top { z-index: 8; }
-.bv-welcome-on .bv-top > :not(.bv-brand) { display: none; }
+.bv-welcome-on .bv-top > :not(.bv-brand):not(.bv-spacer):not(.bv-focus-btn) { display: none; }
 .bv-welcome-on .bv-ai-pop { z-index: 9; }
 .bv-locked .bv-gear, .bv-locked .bv-sub { visibility: hidden; }
 .bv-welcome { position: absolute; inset: 0; z-index: 7; display: flex; align-items: center; justify-content: center; overflow-y: auto; padding: 70px 24px 30px;
