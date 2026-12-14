@@ -27,6 +27,9 @@ const ICON = {
   finger: '<svg viewBox="0 0 24 24"><path d="M12 11v3.5a6 6 0 0 1-1.2 3.6M8.5 7.2A5 5 0 0 1 17 11v2.5M7 11a5 5 0 0 1 .4-2M17 16.5c-.2 1.2-.6 2.3-1.1 3.3M14.5 11v3a9 9 0 0 1-1.6 5.2M9.5 11a2.5 2.5 0 0 1 5 0M9.5 11v2.5a6 6 0 0 1-1.3 3.7M5.2 8.5A8 8 0 0 1 19 9.5"/></svg>',
 };
 
+// PIN boxes keep digits only, whatever is typed or pasted.
+export const digitsOnly = (e) => { const v = e.target.value.replace(/\D/g, ''); if (v !== e.target.value) e.target.value = v; };
+
 // ---- lock storage: this device only, never in the vault ---------------------
 const getS = (host, k) => { try { return host.getSecret ? host.getSecret(k) : localStorage.getItem(k); } catch { return null; } };
 const setS = (host, k, v) => {
@@ -147,11 +150,12 @@ export class Welcome {
     });
   }
 
-  // F toggles focus (full screen), Esc leaves it. Not on the lock screen: F could be
-  // part of a password, so there the top-right focus button does it.
+  // F toggles focus (full screen), Esc leaves it. PINs are digits only, so F is free
+  // there; in a password box F is a letter, so it types.
   focusKey(e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
-    if ((e.key === 'f' || e.key === 'F') && !this.locked) this.ui.toggleFocus();
+    const inPw = e.target instanceof HTMLInputElement && e.target.inputMode !== 'numeric';
+    if ((e.key === 'f' || e.key === 'F') && !inPw) this.ui.toggleFocus();
     else if (e.key === 'Escape' && this.ui.focusOn) this.ui.toggleFocus(false);
     else return false;
     e.preventDefault(); e.stopPropagation();
@@ -179,7 +183,7 @@ export class Welcome {
     const pin = L.kind === 'pin';
     const inp = h('input', {
       class: 'bv-wl-code', type: 'password', autocomplete: 'off', spellcheck: 'false',
-      placeholder: pin ? 'Enter PIN' : 'Enter password', inputmode: pin ? 'numeric' : null, maxlength: pin ? 12 : 128,
+      placeholder: pin ? 'Enter PIN' : 'Enter password', inputmode: pin ? 'numeric' : null, maxlength: pin ? 12 : 128, oninput: pin ? digitsOnly : null,
     });
     const err = h('div', { class: 'bv-wl-err' });
     const tryCode = async () => {
@@ -224,7 +228,6 @@ export class Welcome {
   unlock() {
     this.locked = false;
     this.ui.root.classList.remove('bv-locked');
-    this.ui.setFocusState(this.ui.focusOn);
     this.lockBox.innerHTML = '';
     if (this.ui.s.welcome === false) return this.enter();
     this.showCards();

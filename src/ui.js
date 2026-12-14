@@ -6,7 +6,7 @@ import { THEMES, USER_COLORS } from './themes.js';
 import { textMask } from './custom.js';
 import { Assistant, MODELS, renderAnswer } from './assistant.js';
 import { h } from './dom.js';
-import { Welcome, lockGet, lockSet, makeLock, touchId } from './welcome.js';
+import { Welcome, lockGet, lockSet, makeLock, touchId, digitsOnly } from './welcome.js';
 import { Recorder, transcribe } from './voice.js';
 
 export const DEFAULTS = {
@@ -315,8 +315,7 @@ export class BrainUI {
     this.focusOn = !!on;
     this.focusBtn.classList.toggle('on', this.focusOn);
     this.focusBtn.querySelector('.bv-ico').innerHTML = this.focusOn ? I.eyeOff : I.eye;
-    const k = this.welcome?.locked ? '' : 'F / ';
-    this.focusBtn.title = this.focusOn ? `Leave focus (${k}Esc)` : `Focus${k ? ' (F)' : ''}`;
+    this.focusBtn.title = this.focusOn ? 'Leave focus (F / Esc)' : 'Focus (F)';
   }
   domFullscreen(v) {
     const on = v ?? !document.fullscreenElement;
@@ -717,7 +716,7 @@ export class BrainUI {
         return;
       }
       const pin = kind === 'pin';
-      const mk = (ph) => h('input', { class: 'bv-key', type: 'password', placeholder: ph, autocomplete: 'off', inputmode: pin ? 'numeric' : null, maxlength: pin ? 12 : 128 });
+      const mk = (ph) => h('input', { class: 'bv-key', type: 'password', placeholder: ph, autocomplete: 'off', inputmode: pin ? 'numeric' : null, maxlength: pin ? 12 : 128, oninput: pin ? digitsOnly : null });
       const a = mk(pin ? 'New PIN (4+ digits)' : 'New password (6+ characters)');
       const b = mk(pin ? 'Type it again' : 'Type it again');
       const msg = h('div', { class: 'bv-pop-sub' }, 'Kept as a scrambled hash on this device only.');
