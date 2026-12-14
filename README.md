@@ -1,8 +1,14 @@
-# Neuralux
+<p align="center"><img src="docs/banner.png" alt="Neuralux: see your vault as a glowing 3D brain"></p>
+
+<p align="center">
+  <a href="https://github.com/sri-kkay/neuralux/releases/latest/download/neuralux.zip"><b>Download Neuralux</b></a> ·
+  <a href="#install">Install</a> ·
+  <a href="#what-it-does">Features</a>
+</p>
 
 **See your Obsidian vault as a glowing 3D brain.** Each note is a point of light, each link is a nerve, and the spine is a timeline of when you made them.
 
-![Neuralux](docs/brain.png)
+<p align="center"><img src="docs/demo.gif" alt="The brain morphing into a galaxy, DNA and the word Neuralux" width="720"></p>
 
 ## What it does
 
@@ -39,9 +45,11 @@
 3. Turn on **Neuralux** under Community plugins.
 
 **By hand:**
-1. Download `main.js`, `styles.css` and `manifest.json` from the [latest release](https://github.com/sri-kkay/neuralux/releases/latest).
-2. Put them in `<your vault>/.obsidian/plugins/neuralux/`.
+1. Download [neuralux.zip](https://github.com/sri-kkay/neuralux/releases/latest/download/neuralux.zip) and unzip it.
+2. Move the `neuralux` folder into `<your vault>/.obsidian/plugins/`.
 3. Reload Obsidian, then turn on **Neuralux** under Community plugins.
+
+The [latest release](https://github.com/sri-kkay/neuralux/releases/latest) also has `main.js`, `styles.css` and `manifest.json` on their own.
 
 Open it from the ribbon icon, or run **Neuralux: Open Neuralux** from the command palette.
 
