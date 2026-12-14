@@ -1031,7 +1031,7 @@ export class BrainUI {
   slider(label, right, min, max, val, on, fmt, accent = false, onEnd) {
     const input = h('input', { type: 'range', class: 'bv-range' + (accent ? ' accent' : ''), min, max, step: (max - min) / 400, value: val });
     const out = h('em', {}, fmt ? fmt(val) : right || '');
-    const paint = () => input.style.setProperty('--p', `${((input.value - min) / (max - min)) * 100}%`);
+    const paint = () => input.style.setProperty('--r', (input.value - min) / (max - min));
     paint();
     input.addEventListener('input', () => {
       paint();
@@ -1173,7 +1173,7 @@ export class BrainUI {
     this.bigDate.children[0].textContent = new Date(Math.max(t, this.d.oldest)).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
     this.bigDate.children[1].textContent = `${n} note${n === 1 ? '' : 's'}`;
     const sl = this.time.slider;
-    sl.style.setProperty('--p', `${((t - sl.min) / (sl.max - sl.min || 1)) * 100}%`);
+    sl.style.setProperty('--r', (t - sl.min) / (sl.max - sl.min || 1));
   }
   playTime() {
     if (this.timer) return this.stopTime();
