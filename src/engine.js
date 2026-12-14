@@ -726,10 +726,11 @@ export class BrainEngine {
         const v = 0.7 + 0.3 * r();
         if (flow) {
           const yt = (y1 - bp[(k - this.bodyStart) * 3 + 1]) / (y1 - y0 || 1);
-          const fc = flowColor(this.s.theme, yt + (r() - 0.5) * 0.08);
+          // pastel like the brain: wash toward white, dim only a little
+          const fc = lerp3(flowColor(this.s.theme, yt + (r() - 0.5) * 0.08), white, 0.4);
           if (kd === K.SPINE) c = lerp3(fc, white, 0.45);
-          else if (kd === K.SKIN) c = fc.map((q) => q * 0.85);
-          else c = fc.map((q) => q * v);
+          else if (kd === K.SKIN) c = fc.map((q) => q * 0.92);
+          else c = fc.map((q) => q * (0.85 + 0.15 * r()));
         } else if (kd === K.SPINE) c = lerp3(bodyBase, white, 0.55);
         else if (kd === K.SKIN) c = (uc === 'rainbow' ? hexToRgb(th.accent) : bodyBase).map((q) => q * 0.8);
         else c = bodyBase.map((q) => q * v);
