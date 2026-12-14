@@ -43,6 +43,7 @@ function plain(md) {
 }
 
 const I = {
+  lock: '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
   list: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
   brain: '<svg viewBox="0 0 24 24"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M12 5v13"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
@@ -675,7 +676,9 @@ export class BrainUI {
       class: 'bv-model' + (this.s.aiModel === id ? ' on' : ''),
       onclick: () => { this.s.aiModel = id; this.save(); this.renderAiPop(); this.modelLabel.textContent = this.modelName(); },
     }, h('b', {}, name), h('span', {}, note))));
-    P.append(h('div', { class: 'bv-rhead' }, h('span', {}, 'Settings'), h('button', { class: 'bv-x', html: I.x, onclick: () => this.togglePop(null) })));
+    const lockNow = h('button', { class: 'bv-x bv-lock-now' + (lockGet(this.host) ? '' : ' off'), html: I.lock, onclick: () => this.lockNow() });
+    lockNow.title = lockGet(this.host) ? 'Lock now' : 'Set a PIN or password below to lock';
+    P.append(h('div', { class: 'bv-rhead' }, h('span', {}, 'Settings'), lockNow, h('button', { class: 'bv-x', html: I.x, onclick: () => this.togglePop(null) })));
     this.renderGeneral(P);
     P.append(
       h('div', { class: 'bv-h bv-h-sec' }, 'Assistant'),
@@ -690,6 +693,15 @@ export class BrainUI {
         '. Each question sends the few notes that match it to Anthropic, billed to your key. The key is stored on this device only, not in your vault.'),
     );
     if (!this.welcome) setTimeout(() => key.focus(), 60);
+  }
+
+  // Lock button in the settings header: brings the lock screen back up right away.
+  lockNow() {
+    if (!lockGet(this.host)) return this.flashToast('Set a PIN or password first');
+    this.togglePop(null);
+    if (this.reading >= 0) this.closeReader();
+    if (this.welcome) { this.welcome.destroy(); this.welcome.el.remove(); }
+    this.welcome = new Welcome(this);
   }
 
   // Name, welcome screen and lock: the top of the settings pop-over.

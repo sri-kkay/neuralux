@@ -120,6 +120,9 @@
 .bv-x { all: unset; cursor: pointer; color: var(--bv-muted); display: grid; }
 .bv-x:hover { color: #fff; }
 .bv-x svg { width: 13px; height: 13px; }
+.bv-lock-now svg { width: 15px; height: 15px; }
+.bv-lock-now:hover { color: var(--bv-accent); }
+.bv-lock-now.off { opacity: .4; }
 .bv-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .bv-grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
 .bv-theme, .bv-form { all: unset; cursor: pointer; position: relative; border: 1px solid var(--bv-line); border-radius: 9px; background: rgba(255,255,255,.025);
