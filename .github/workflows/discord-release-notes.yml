@@ -1,0 +1,31 @@
+# After a release goes out, posts a short "what changed" message in Discord #releases,
+# right under the GitHub release embed. Webhook URL is the repo secret DISCORD_RELEASES_WEBHOOK.
+name: Discord - release notes
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post changes to #releases
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
+          TAG: ${{ github.event.release.tag_name }}
+          URL: ${{ github.event.release.html_url }}
+          BODY: ${{ github.event.release.body }}
+        run: |
+          sleep 20  # let the GitHub embed land first
+          jq -n --arg tag "$TAG" --arg url "$URL" --arg body "${BODY:-No notes for this version.}" '{
+            username: "Neuralux GitHub",
+            content: (
+              "**What changed in " + $tag + "**\n" +
+              (if ($body | length) > 1700 then $body[0:1700] + "…" else $body end) +
+              "\n\nFull notes: <" + $url + ">"
+            ),
+            allowed_mentions: { parse: [] }
+          }' | curl -sSf -H "Content-Type: application/json" -d @- "$WEBHOOK"
