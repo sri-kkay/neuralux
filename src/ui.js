@@ -11,7 +11,7 @@ import { Recorder, transcribe } from './voice.js';
 
 export const DEFAULTS = {
   theme: 'cosmos', form: 'brain', lastLayout: 'clusters', mix: 0, spread: 0,
-  clusterBy: 'folder', colorBy: 'area', userColor: 'rainbow',
+  clusterBy: 'folder', colorBy: 'area', userColor: 'rainbow', matchTheme: false,
   showBody: true, showNotes: true, showLabels: true, allLinks: false,
   turning: true, speed: 1, pointSize: 1, glow: 1, brightness: 1,
   panel: true, scan: true,
@@ -1012,6 +1012,8 @@ export class BrainUI {
       }));
     }
     R.append(h('div', { class: 'bv-kv' }, h('span', {}, 'Your color'), h('em', {}, s.userColor === 'rainbow' ? 'theme' : s.colorBy === 'one' ? s.userColor.toUpperCase() : 'body glow')), sw);
+    const mt = h('button', { class: 'bv-toggle' + (s.matchTheme ? ' on' : ''), title: "Color the body with this theme's gradient", onclick: () => this.set('matchTheme', !this.s.matchTheme) }, h('i'));
+    R.append(h('div', { class: 'bv-kv bv-togrow' }, h('span', {}, 'Match theme'), mt));
 
     R.append(h('div', { class: 'bv-h' }, 'Show'));
     for (const [k, l] of [['showBody', 'Body'], ['showNotes', 'Notes'], ['showLabels', 'Labels'], ['allLinks', 'All links'], ['activity', 'Activity glow']]) R.append(this.toggle(l, k));
@@ -1056,6 +1058,9 @@ export class BrainUI {
   set(key, v) {
     this.s[key] = v;
     if (key === 'theme') this.engine.applyTheme();
+    if (key === 'userColor' && v !== 'rainbow') this.s.matchTheme = false;
+    if (key === 'matchTheme' && v) this.s.userColor = 'rainbow';
+    if (key === 'matchTheme') this.engine.recolor();
     if (key === 'colorBy' || key === 'userColor') {
       if (key === 'userColor' && v !== 'rainbow' && this.s.colorBy === 'area' && this._oneHint !== false) this._oneHint = true;
       this.engine.recolor();
@@ -1063,7 +1068,7 @@ export class BrainUI {
     if (key === 'clusterBy') this.engine.relayout(1.6);
     this.save();
     this.renderRight();
-    if (key === 'theme' || key === 'colorBy' || key === 'userColor') this.renderLeft();
+    if (key === 'theme' || key === 'colorBy' || key === 'userColor' || key === 'matchTheme') this.renderLeft();
   }
 
   setForm(id) {

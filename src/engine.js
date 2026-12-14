@@ -9,7 +9,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { buildBody, rng, gauss, randDir, K, BRAIN_C } from './shapes.js';
 import { layout, FORMS } from './layouts.js';
 import { makeShape } from './custom.js';
-import { THEMES, hexToRgb, ramp, lerp3 } from './themes.js';
+import { THEMES, hexToRgb, ramp, lerp3, flowColor } from './themes.js';
 
 const STAGGER = 0.5;
 const FLY = 0.45;
@@ -706,6 +706,11 @@ export class BrainEngine {
     const uc = this.s.userColor;
     const bodyBase = uc === 'rainbow' ? hexToRgb(th.body) : lerp3(hexToRgb(uc), [1, 1, 1], 0.18);
     const white = [1, 1, 1];
+    // Match theme: body takes the theme's gradient, flowing from the brain down
+    const flow = this.s.matchTheme;
+    const bp = this.ctxBase.bodyPos;
+    let y0 = 1e9, y1 = -1e9;
+    if (flow) for (let j = 1; j < bp.length; j += 3) { y0 = Math.min(y0, bp[j]); y1 = Math.max(y1, bp[j]); }
     for (let k = 0; k < P; k++) {
       let c;
       const kd = this.kind[k];
@@ -719,7 +724,13 @@ export class BrainEngine {
         const y = this.Bl ? 0 : 0;
         void y;
         const v = 0.7 + 0.3 * r();
-        if (kd === K.SPINE) c = lerp3(bodyBase, white, 0.55);
+        if (flow) {
+          const yt = (y1 - bp[(k - this.bodyStart) * 3 + 1]) / (y1 - y0 || 1);
+          const fc = flowColor(this.s.theme, yt + (r() - 0.5) * 0.08);
+          if (kd === K.SPINE) c = lerp3(fc, white, 0.45);
+          else if (kd === K.SKIN) c = fc.map((q) => q * 0.85);
+          else c = fc.map((q) => q * v);
+        } else if (kd === K.SPINE) c = lerp3(bodyBase, white, 0.55);
         else if (kd === K.SKIN) c = (uc === 'rainbow' ? hexToRgb(th.accent) : bodyBase).map((q) => q * 0.8);
         else c = bodyBase.map((q) => q * v);
       }
