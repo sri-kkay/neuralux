@@ -2,7 +2,7 @@
 // time-travel bar. Talks to the engine; host hooks handle open/save.
 import { BrainEngine } from './engine.js';
 import { FORMS, fmtMonth } from './layouts.js';
-import { THEMES, USER_COLORS } from './themes.js';
+import { THEMES } from './themes.js';
 import { textMask } from './custom.js';
 import { Assistant, MODELS, renderAnswer } from './assistant.js';
 import { h } from './dom.js';
@@ -1003,15 +1003,12 @@ export class BrainUI {
     R.append(h('div', { class: 'bv-h' }, 'Groups'));
     R.append(this.select('Clusters by', 'clusterBy', [['folder', 'Folder'], ['area', 'Area']]));
     R.append(this.select('Color by', 'colorBy', [['area', 'Area'], ['folder', 'Folder'], ['one', 'One color'], ['age', 'Age'], ['links', 'Links']]));
-    const sw = h('div', { class: 'bv-swatches' });
-    for (const c of USER_COLORS) {
-      sw.append(h('button', {
-        class: 'bv-dot' + (s.userColor === c ? ' on' : '') + (c === 'rainbow' ? ' rainbow' : ''),
-        style: c === 'rainbow' ? '' : `background:${c}`, title: c === 'rainbow' ? 'Theme colors' : c,
-        onclick: () => this.set('userColor', c),
-      }));
-    }
-    R.append(h('div', { class: 'bv-kv' }, h('span', {}, 'Your color'), h('em', {}, s.userColor === 'rainbow' ? 'theme' : s.colorBy === 'one' ? s.userColor.toUpperCase() : 'body glow')), sw);
+    // Body color: one rainbow button that opens the colour picker (wheel + hex)
+    const custom = s.userColor !== 'rainbow';
+    const pick = h('input', { type: 'color', value: custom ? s.userColor : '#ffffff', title: 'Pick a body color' });
+    pick.addEventListener('change', () => this.set('userColor', pick.value));
+    const dot = h('label', { class: 'bv-dot rainbow bv-pick' + (custom ? ' on' : ''), style: custom ? `--c:${s.userColor}` : '' }, pick);
+    R.append(h('div', { class: 'bv-kv bv-togrow' }, h('span', {}, 'Body color'), dot));
     const mt = h('button', { class: 'bv-toggle' + (s.matchTheme ? ' on' : ''), title: "Color the body with this theme's gradient", onclick: () => this.set('matchTheme', !this.s.matchTheme) }, h('i'));
     R.append(h('div', { class: 'bv-kv bv-togrow' }, h('span', {}, 'Match theme'), mt));
 
