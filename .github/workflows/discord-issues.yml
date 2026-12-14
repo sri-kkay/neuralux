@@ -1,0 +1,28 @@
+# Posts each new GitHub issue as a post in the Discord #bug-reports forum.
+# The webhook URL lives in the repo secret DISCORD_BUGS_WEBHOOK.
+name: Discord - new issues
+
+on:
+  issues:
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post to #bug-reports
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_BUGS_WEBHOOK }}
+          NUM: ${{ github.event.issue.number }}
+          TITLE: ${{ github.event.issue.title }}
+          URL: ${{ github.event.issue.html_url }}
+          AUTHOR: ${{ github.event.issue.user.login }}
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          jq -n --arg num "$NUM" --arg title "$TITLE" --arg url "$URL" --arg author "$AUTHOR" --arg body "${BODY:-No description.}" '{
+            thread_name: ("#" + $num + " " + $title)[0:100],
+            content: ("**New issue #" + $num + "** by " + $author + "\n" + $url + "\n\n" + ($body[0:1500])),
+            allowed_mentions: { parse: [] }
+          }' | curl -sSf -H "Content-Type: application/json" -d @- "$WEBHOOK"
