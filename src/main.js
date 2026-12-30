@@ -137,8 +137,16 @@ class BrainLeaf extends ItemView {
       this.ui.setData(prepare(raw));
     };
     if (this.app.metadataCache.resolvedLinks && Object.keys(this.app.metadataCache.resolvedLinks).length) load();
-    else this.registerEvent(this.app.metadataCache.on('resolved', () => !this.ui.d && load()));
     const refresh = debounce(() => this.ui && this.ui.d && load(), 4000, true);
+    // Right after launch Obsidian is still finding links, so the first load can hold only
+    // some of them. 'resolved' means it's done: catch up at once, later ones can wait.
+    let caughtUp = false;
+    this.registerEvent(this.app.metadataCache.on('resolved', () => {
+      if (!this.ui) return;
+      if (caughtUp) return refresh();
+      caughtUp = true;
+      load();
+    }));
     this.registerEvent(this.app.vault.on('create', refresh));
     this.registerEvent(this.app.vault.on('delete', refresh));
     this.registerEvent(this.app.vault.on('rename', refresh));
