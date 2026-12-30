@@ -18,6 +18,7 @@
 - **Recap week.** Click *Recap week* next to Recently active: everything you edited in the last 7 days lights up, and the assistant sums up the week in 3 bullets plus what looks unfinished.
 - **Ask by voice.** Click the mic or hold `M`, speak, let go. Whisper turns it into text on your device (one-time 41 MB download, no audio leaves your computer), then it's asked like a typed question.
 - **Jump to a note.** Typing in the same box lists matching notes; press `↓` then `Enter` to fly to one. Start with `#` to match a tag.
+- **Tuck the ask box away.** Click the sparkle and it rolls shut into just the icon. Click it again, or press `/`, to roll it back out.
 - **Filters.** Narrow the view by tag, folder, when a note was made or edited, or how many links it has. Everything else fades out.
 - **Activity glow.** Notes you edited in the last few days glow brighter, and the note you're typing in lights up live.
 - **Time-lapse.** Press `T`, then play. Your brain grows note by note, in the order you made them, with the date counting up.

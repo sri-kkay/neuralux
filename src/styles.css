@@ -320,12 +320,22 @@ body.bv-focus.is-hidden-frameless:not(.is-fullscreen) .bv-root { --bv-top: calc(
 .bv-ai { position: absolute; z-index: 4; left: 238px; top: calc(var(--bv-top, 12px) + 44px); width: 330px; display: flex; flex-direction: column; gap: 8px;
   max-height: calc(100% - var(--bv-top, 12px) - 58px); pointer-events: none; }
 .bv-ai > * { pointer-events: auto; }
-.bv-ask { position: relative; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 5px 0 6px; border-radius: 14px;
-  background: var(--bv-panel); border: 1px solid var(--bv-line); backdrop-filter: blur(16px) saturate(1.2); box-shadow: 0 12px 40px rgba(0,0,0,.35); transition: border-color .2s, box-shadow .2s; }
-.bv-ask:focus-within { border-color: color-mix(in srgb, var(--bv-accent) 50%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bv-accent) 10%, transparent), 0 12px 40px rgba(0,0,0,.35); }
-.bv-ai-logo { width: 28px; height: 28px; flex: none; border-radius: 9px; display: grid; place-items: center; color: #061010;
+.bv-ask { position: relative; display: flex; align-items: center; width: 100%; box-sizing: border-box; height: 40px; padding: 0 5px; border-radius: 14px;
+  background: var(--bv-panel); border: 1px solid var(--bv-line); backdrop-filter: blur(16px) saturate(1.2); box-shadow: 0 12px 40px rgba(0,0,0,.35);
+  transition: width .6s cubic-bezier(.45,.05,.15,1), border-color .2s, box-shadow .2s; }
+/* shut: only the sparkle is left. It rolls clockwise open, counterclockwise shut. */
+.bv-ask.shut { width: 40px; transition-duration: .5s, .2s, .2s; }
+.bv-ask-body { flex: 1; min-width: 0; height: 100%; padding-left: 8px; display: flex; align-items: center; gap: 8px; overflow: clip; overflow-clip-margin: 6px; transition: opacity .3s .2s, padding .6s cubic-bezier(.45,.05,.15,1); }
+.bv-ask.shut .bv-ask-body { opacity: 0; overflow: hidden; padding-left: 0; pointer-events: none; transition: opacity .2s, padding .5s cubic-bezier(.45,.05,.15,1); }
+.bv-ask:not(.shut):focus-within { border-color: color-mix(in srgb, var(--bv-accent) 50%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bv-accent) 10%, transparent), 0 12px 40px rgba(0,0,0,.35); }
+.bv-ai-logo { cursor: pointer; rotate: 360deg; width: 28px; height: 28px; flex: none; border-radius: 9px; display: grid; place-items: center; color: #061010;
   background: radial-gradient(circle at 30% 25%, #b9fff0, var(--bv-accent) 55%, color-mix(in srgb, var(--bv-accent) 60%, #0a3d8f));
-  box-shadow: 0 0 14px color-mix(in srgb, var(--bv-accent) 45%, transparent); transition: background .6s, box-shadow .6s; }
+  box-shadow: 0 0 14px color-mix(in srgb, var(--bv-accent) 45%, transparent); transition: rotate .6s cubic-bezier(.45,.05,.15,1), scale .15s ease-out, background .6s, box-shadow .6s; }
+.bv-ask.shut .bv-ai-logo { rotate: 0deg; transition-duration: .5s, .15s, .6s, .6s; }
+.bv-ai-logo:active { scale: .92; }
+.bv-ai-logo:focus-visible { outline: 2px solid var(--bv-accent); outline-offset: 2px; }
+@media (hover: hover) { .bv-ai-logo:hover { scale: 1.07; } }
+@media (prefers-reduced-motion: reduce) { .bv-ask, .bv-ask.shut, .bv-ask .bv-ask-body, .bv-ai-logo, .bv-ask.shut .bv-ai-logo { transition-duration: 0s; } }
 .bv-ai-logo svg { width: 16px; height: 16px; fill: currentColor; stroke: none; }
 .bv-ai-logo svg circle { fill: currentColor; }
 .bv-busy .bv-ai-logo, .bv-ask:has(.busy) .bv-ai-logo { animation: bv-pulse 1.2s ease-in-out infinite; }
@@ -412,6 +422,8 @@ body.bv-focus.is-hidden-frameless:not(.is-fullscreen) .bv-root { --bv-top: calc(
 /* ask box: full width under the top bar; the chat never covers more than ~40% */
 .bv-phone .bv-ai { left: 10px; right: 10px; width: auto; top: calc(var(--bv-top, 12px) + 46px); }
 .bv-phone .bv-ask { height: 44px; }
+.bv-phone .bv-ask.shut { width: 44px; }
+.bv-phone .bv-ai-logo { width: 32px; height: 32px; }
 .bv-phone .bv-ask-in { font-size: 16px; } /* 16px stops iOS zooming in on focus */
 .bv-phone .bv-mic, .bv-phone .bv-ask-go { width: 34px; height: 34px; }
 .bv-phone .bv-chat-card { max-height: 42vh; }

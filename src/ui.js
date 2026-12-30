@@ -14,7 +14,7 @@ export const DEFAULTS = {
   clusterBy: 'folder', colorBy: 'area', userColor: 'rainbow', matchTheme: false,
   showBody: true, showNotes: true, showLabels: true, allLinks: false,
   turning: true, speed: 1, pointSize: 1, glow: 1, brightness: 1,
-  panel: true, scan: true,
+  panel: true, scan: true, askOpen: true,
   activity: true, clickOpens: 'reader', lapse: 20,
   shapeText: '',
   name: '', welcome: true,
@@ -225,8 +225,16 @@ export class BrainUI {
       this.engine.setPinned(a ? +a.dataset.i : this.reading);
     });
     this.modelLabel = h('span', { class: 'bv-chat-model' });
+    // The sparkle opens and closes the ask box.
+    this.askLogo = h('div', { class: 'bv-ai-logo', role: 'button', tabindex: 0, html: I.spark, onclick: () => this.openAsk(!this.s.askOpen, true) });
+    this.askLogo.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.openAsk(!this.s.askOpen, true);
+    });
     this.aiDock = h('div', { class: 'bv-ai' },
-      h('div', { class: 'bv-ask' }, h('div', { class: 'bv-ai-logo', html: I.spark }), this.ask, this.micBtn, this.askBtn, this.results),
+      this.askBar = h('div', { class: 'bv-ask' }, this.askLogo, this.askBody = h('div', { class: 'bv-ask-body' }, this.ask, this.micBtn, this.askBtn), this.results),
       h('div', { class: 'bv-chat-card' },
         h('div', { class: 'bv-rhead bv-chat-head' }, h('span', {}, 'Assistant'), this.modelLabel,
           h('button', { class: 'bv-link', onclick: () => this.newChat() }, 'New chat'),
@@ -260,6 +268,7 @@ export class BrainUI {
     this.recBadge = h('button', { class: 'bv-recbadge', onclick: () => this.stopRecording() }, h('i'), h('span', {}, 'Recording · click to stop'));
 
     this.reader = h('div', { class: 'bv-reader' });
+    this.paintAsk();
     this.root.append(top, this.left, this.right, this.aiDock, this.reader, this.timebar, this.bigDate, this.filterPop, this.exportPop, this.aiPop, this.recBadge, this.tip, this.toast);
     this.renderRight();
     this.root.classList.toggle('bv-panel-open', s.panel);
@@ -763,7 +772,33 @@ export class BrainUI {
     this.gearBtn.classList.toggle('need', !has);
   }
 
+  // Collapse the ask box into its sparkle, or roll it back out.
+  openAsk(v, focus = false) {
+    const was = this.s.askOpen;
+    // keep focus in the view, so the shortcuts still work once the input is hidden
+    if (!v && this.askBody.contains(document.activeElement)) this.askLogo.focus();
+    this.s.askOpen = v;
+    this.paintAsk();
+    if (v) {
+      if (focus) this.ask.focus();
+    } else {
+      this.cancelVoice();
+      this.results.classList.remove('on');
+      if (this.chatOn) this.openChat(false);
+    }
+    if (was !== v) this.save();
+  }
+  paintAsk() {
+    const v = this.s.askOpen;
+    this.askBar.classList.toggle('shut', !v);
+    this.askBody.inert = !v; // no tabbing into a hidden box
+    this.askLogo.title = v ? 'Close the ask box' : 'Ask your brain (/)';
+    this.askLogo.setAttribute('aria-label', this.askLogo.title);
+    this.askLogo.setAttribute('aria-expanded', String(v));
+  }
+
   openChat(v) {
+    if (v && !this.s.askOpen) this.openAsk(true);
     this.chatOn = v;
     this.root.classList.toggle('bv-chat-on', v);
     this.updateInsets();
@@ -909,6 +944,7 @@ export class BrainUI {
   // device and asked like a typed question.
   async startVoice() {
     if (this.rec || this.voiceBusy) return;
+    this.openAsk(true);
     const rec = (this.rec = new Recorder());
     this.micBtn.classList.add('rec');
     this.ask.value = '';
@@ -928,6 +964,17 @@ export class BrainUI {
       this.updateAskState();
       this.voiceNote(err?.name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it in your system settings.' : 'No microphone found.');
     }
+  }
+  // Stop listening and throw the recording away.
+  cancelVoice() {
+    const rec = this.rec;
+    if (!rec) return;
+    this.rec = null;
+    this.heldM = false;
+    this.micBtn.classList.remove('rec');
+    this.micBtn.style.removeProperty('--lvl');
+    rec.stop().catch(() => {});
+    this.updateAskState();
   }
   async stopVoice() {
     const rec = this.rec;
@@ -1317,7 +1364,7 @@ export class BrainUI {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === '/') {
       e.preventDefault();
-      this.search.focus();
+      this.openAsk(true, true);
     } else if (/^[0-9]$/.test(e.key) && FORMS[(+e.key + 9) % 10]) {
       this.setForm(FORMS[(+e.key + 9) % 10].id);
     } else if (e.key === 't' || e.key === 'T') this.toggleTime();
