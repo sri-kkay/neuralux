@@ -8,6 +8,7 @@ import { Assistant, MODELS, renderAnswer } from './assistant.js';
 import { h } from './dom.js';
 import { Welcome, lockGet, lockSet, makeLock, touchId, digitsOnly } from './welcome.js';
 import { Recorder, transcribe } from './voice.js';
+import { tick, countUp, ring } from './feel.js';
 
 export const DEFAULTS = {
   theme: 'cosmos', form: 'brain', lastLayout: 'clusters', mix: 0, spread: 0,
@@ -16,6 +17,7 @@ export const DEFAULTS = {
   turning: true, speed: 1, pointSize: 1, glow: 1, brightness: 1,
   panel: true, scan: true, askOpen: true,
   activity: true, clickOpens: 'reader', lapse: 20,
+  quality: 'auto', sounds: false,
   shapeText: '',
   name: '', welcome: true,
   aiModel: 'claude-haiku-5-5',
@@ -25,6 +27,7 @@ const NO_FILTERS = DEFAULTS.filters;
 const DAY = 864e5;
 const CREATED = [['all', 'Any time'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 3 months'], ['365', 'Last year']];
 const EDITED = [['any', 'Any time'], ['1', 'Today'], ['7', 'This week'], ['30', 'This month']];
+const QUALITY = [['auto', 'Auto'], ['best', 'Best looking'], ['balanced', 'Balanced'], ['fast', 'Fastest']];
 const LINKS = [['all', 'All notes'], ['orphans', 'No links yet'], ['hubs', 'Hubs (most linked)']];
 const LAPSE = [[8, 'Fast'], [20, 'Normal'], [45, 'Slow']];
 
@@ -92,7 +95,12 @@ export class BrainUI {
     container.appendChild(this.root);
     this.engine = new BrainEngine(this.root, this.s, {
       onHover: (i, x, y) => this.tooltip(i, x, y),
-      onOpen: (i, e) => ((e?.metaKey || e?.ctrlKey) !== (this.s.clickOpens === 'tab') ? this.host.open?.(this.d.notes[i], true) : this.read(i)),
+      onOpen: (i, e) => {
+        const [x, y] = this.engine.screenPos(i);
+        ring(this.root, x, y, this.engine.areaColorHex(this.d.notes[i].area));
+        tick(this.s.sounds, 1.25);
+        return ((e?.metaKey || e?.ctrlKey) !== (this.s.clickOpens === 'tab') ? this.host.open?.(this.d.notes[i], true) : this.read(i));
+      },
       onBackground: () => {
         if (this.reading >= 0) this.closeReader();
         else if (this.area !== null) this.isolate(null);
@@ -111,6 +119,10 @@ export class BrainUI {
     this.keys = (e) => this.onKey(e);
     this.root.tabIndex = 0;
     this.root.addEventListener('keydown', this.keys);
+    this.root.addEventListener('click', (e) => {
+      const b = e.target.closest?.('button, .bv-ai-logo, .bv-area, .bv-subarea, .bv-topn, .bv-res');
+      if (b) tick(this.s.sounds, b.classList.contains('bv-toggle') ? (b.classList.contains('on') ? 1.3 : 0.85) : 1);
+    });
     if (this.s.welcome !== false || lockGet(host)) {
       this.engine.holdIntro(true);
       this.welcome = new Welcome(this);
@@ -126,6 +138,7 @@ export class BrainUI {
   setData(d) {
     this.d = d;
     this.engine.setData(d);
+    this.freshStats = !this.welcome; // behind the welcome screen, wait until it's gone
     this.renderLeft();
     this.subtitle.textContent = `${d.stats.notes} notes · ${d.stats.links} links`;
     this.time.slider.min = d.oldest;
@@ -155,7 +168,7 @@ export class BrainUI {
     this.excerpts.delete(path);
     this.assistant.forget(path);
     this.nameIdx = null;
-    if (this.engine.act) this.engine.act[i] = 1;
+    this.engine.glow(i);
   }
 
   save() {
@@ -191,7 +204,7 @@ export class BrainUI {
       e.stopPropagation();
     });
     this.results = h('div', { class: 'bv-results' });
-    const btn = (icon, label, on, cls = '') => h('button', { class: 'bv-btn ' + cls, onclick: on, title: label }, h('span', { class: 'bv-ico', html: I[icon] }), label ? h('span', {}, label) : null);
+    const btn = (icon, label, on, cls = '') => h('button', { class: `bv-btn bv-i-${icon} ${cls}`, onclick: on, title: label }, h('span', { class: 'bv-ico', html: I[icon] }), label ? h('span', {}, label) : null);
     this.viewBtn = btn('sliders', 'View', () => this.togglePanel(), 'bv-accent-btn');
     this.timeBtn = btn('clock', 'Time travel', () => this.toggleTime());
     this.gearBtn = h('button', { class: 'bv-gear', title: 'Settings', html: I.gear, onclick: () => this.togglePop('ai') });
@@ -202,12 +215,14 @@ export class BrainUI {
       this.filterBtn = btn('filter', 'Filter', () => this.togglePop('filter')),
       this.timeBtn,
       this.camBtn = btn('camera', '', () => this.togglePop('export'), 'bv-icon-btn'),
-      btn('reset', '', () => this.engine.resetCamera(), 'bv-icon-btn bv-desk-only'),
+      this.resetBtn = btn('reset', '', () => this.engine.resetCamera(), 'bv-icon-btn bv-desk-only'),
       this.viewBtn,
       this.focusBtn = btn('eye', '', () => this.toggleFocus(), 'bv-icon-btn bv-focus-btn'),
     );
     this.scanBtn.title = 'Areas and brain scan';
     this.camBtn.title = 'Export picture or video';
+    this.resetBtn.title = 'Reset the view';
+    for (const b of [this.scanBtn, this.camBtn, this.resetBtn]) b.setAttribute('aria-label', b.title);
     this.filterPop = h('div', { class: 'bv-pop bv-filter-pop' });
     this.exportPop = h('div', { class: 'bv-pop bv-export-pop' });
     this.aiPop = h('div', { class: 'bv-pop bv-ai-pop' });
@@ -439,7 +454,12 @@ export class BrainUI {
     const scan = h('div', { class: 'bv-scan' + (this.s.scan ? '' : ' hidden') });
     L.append(h('div', { class: 'bv-h bv-row' }, h('span', {}, 'Brain scan'), h('button', { class: 'bv-link', onclick: () => { this.s.scan = !this.s.scan; this.save(); this.renderLeft(); } }, this.s.scan ? 'Hide' : 'Show')));
     scan.append(h('div', { class: 'bv-stats' },
-      ...[[st.notes, 'Notes'], [st.links, 'Links'], [st.avg.toFixed(1), 'Avg links']].map(([v, l]) => h('div', { class: 'bv-stat' }, h('b', {}, String(v)), h('span', {}, l)))));
+      ...[[st.notes, 'Notes', 0], [st.links, 'Links', 0], [st.avg, 'Avg links', 1]].map(([v, l, dg]) => {
+        const b = h('b', {}, v.toFixed(dg));
+        if (this.freshStats) countUp(b, v, dg);
+        return h('div', { class: 'bv-stat' }, b, h('span', {}, l));
+      })));
+    this.freshStats = false;
     scan.append(h('div', { class: 'bv-h' }, 'Most connected'));
     const top = h('div', { class: 'bv-top5' });
     st.top.forEach((i, k) => {
@@ -768,7 +788,7 @@ export class BrainUI {
 
   updateAskState() {
     const has = !!this.getKey();
-    this.ask.placeholder = !has ? 'Ask your brain…  (add a key with ⚙)' : this.phone() ? 'Ask anything, or tap the mic…' : 'Ask anything, or hold M to talk…';
+    this.ask.placeholder = !has ? 'Ask your brain… (add key in ⚙)' : this.phone() ? 'Ask anything, or tap the mic…' : 'Ask anything, or hold M to talk…';
     this.gearBtn.classList.toggle('need', !has);
   }
 
@@ -1022,7 +1042,7 @@ export class BrainUI {
     const themes = h('div', { class: 'bv-grid3' });
     for (const [id, th] of Object.entries(THEMES)) {
       const [a, b, c] = th.swatch;
-      themes.append(h('button', { class: 'bv-theme' + (s.theme === id ? ' on' : ''), onclick: () => this.set('theme', id) },
+      themes.append(h('button', { class: 'bv-theme' + (s.theme === id ? ' on' : '') + (this.picked === id ? ' pop' : ''), onclick: () => this.set('theme', id) },
         h('span', { class: 'bv-swatch', style: `background: radial-gradient(circle at 30% 35%, ${a} 0 22%, transparent 60%), radial-gradient(circle at 72% 40%, ${b} 0 20%, transparent 62%), radial-gradient(circle at 50% 78%, ${c} 0 22%, transparent 62%), #111; box-shadow: 0 0 14px ${a}55` }),
         h('span', {}, th.name)));
     }
@@ -1030,7 +1050,7 @@ export class BrainUI {
 
     R.append(h('div', { class: 'bv-h' }, 'Form'));
     const forms = h('div', { class: 'bv-grid4' });
-    FORMS.forEach((f, k) => forms.append(h('button', { class: 'bv-form' + (s.form === f.id ? ' on' : ''), 'data-form': f.id, onclick: () => this.setForm(f.id) }, f.name, k < 10 ? h('sup', {}, String((k + 1) % 10)) : '')));
+    FORMS.forEach((f, k) => forms.append(h('button', { class: 'bv-form' + (s.form === f.id ? ' on' : '') + (this.picked === f.id ? ' pop' : ''), 'data-form': f.id, onclick: () => this.setForm(f.id) }, f.name, k < 10 ? h('sup', {}, String((k + 1) % 10)) : '')));
     R.append(forms);
     if (s.form === 'text' || (s.form === 'brain' && s.lastLayout === 'text')) {
       const inp = h('input', { class: 'bv-input', placeholder: 'Your name, a word…', value: s.shapeText, maxlength: 24, spellcheck: 'false' });
@@ -1039,13 +1059,14 @@ export class BrainUI {
       R.append(h('div', { class: 'bv-shape-opt' }, inp));
     }
 
+    this.picked = null;
     const altName = () => FORMS.find((f) => f.id === (s.form === 'brain' ? s.lastLayout : s.form)).name;
     this.mixSlider = this.slider('Brain', altName(), 0, 1, s.form === 'brain' ? s.mix : 1, (v) => {
       this.s.mix = v;
       this.engine.setMix(v);
     }, null, true);
     R.append(this.mixSlider.el);
-    R.append(this.slider('Spread', null, 0, 1, s.spread, (v) => { this.s.spread = v; }, (v) => `${Math.round(v * 100)}%`, false, () => { this.engine.relayout(1.1); this.save(); }).el);
+    R.append(this.slider('Spread', null, 0, 1, s.spread, (v) => { this.s.spread = v; }, (v) => `${Math.round(v * 100)}%`, false, () => { this.engine.relayout(1.1); this.save(); }, 0).el);
 
     R.append(h('div', { class: 'bv-h' }, 'Groups'));
     R.append(this.select('Clusters by', 'clusterBy', [['folder', 'Folder'], ['area', 'Area']]));
@@ -1056,7 +1077,7 @@ export class BrainUI {
     pick.addEventListener('change', () => this.set('userColor', pick.value));
     const dot = h('label', { class: 'bv-dot rainbow bv-pick' + (custom ? ' on' : ''), style: custom ? `--c:${s.userColor}` : '' }, pick);
     R.append(h('div', { class: 'bv-kv bv-togrow' }, h('span', {}, 'Body color'), dot));
-    const mt = h('button', { class: 'bv-toggle' + (s.matchTheme ? ' on' : ''), title: "Color the body with this theme's gradient", onclick: () => this.set('matchTheme', !this.s.matchTheme) }, h('i'));
+    const mt = h('button', { class: 'bv-toggle' + (s.matchTheme ? ' on' : ''), title: "Color the body with this theme's gradient", onclick: () => { mt.classList.toggle('on', !this.s.matchTheme); this.set('matchTheme', !this.s.matchTheme); } }, h('i'));
     R.append(h('div', { class: 'bv-kv bv-togrow' }, h('span', {}, 'Match theme'), mt));
 
     R.append(h('div', { class: 'bv-h' }, 'Show'));
@@ -1065,24 +1086,44 @@ export class BrainUI {
 
     R.append(h('div', { class: 'bv-h' }, 'Motion'));
     R.append(this.toggle('Turning', 'turning'));
-    R.append(this.slider('Speed', null, 0.1, 3, s.speed, (v) => (this.s.speed = v), (v) => `${Math.round(v * 100)}%`).el);
+    R.append(this.slider('Speed', null, 0.1, 3, s.speed, (v) => (this.s.speed = v), (v) => `${Math.round(v * 100)}%`, false, null, 1).el);
 
     R.append(h('div', { class: 'bv-h' }, 'Drawn'));
-    R.append(this.slider('Point size', null, 0.3, 2.5, s.pointSize, (v) => (this.s.pointSize = v), (v) => `${Math.round(v * 100)}%`).el);
-    R.append(this.slider('Glow', null, 0, 2.5, s.glow, (v) => (this.s.glow = v), (v) => `${Math.round(v * 100)}%`).el);
-    R.append(this.slider('Brightness', null, 0.3, 2.5, s.brightness, (v) => (this.s.brightness = v), (v) => `${Math.round(v * 100)}%`).el);
+    R.append(this.slider('Point size', null, 0.3, 2.5, s.pointSize, (v) => (this.s.pointSize = v), (v) => `${Math.round(v * 100)}%`, false, null, 1).el);
+    R.append(this.slider('Glow', null, 0, 2.5, s.glow, (v) => (this.s.glow = v), (v) => `${Math.round(v * 100)}%`, false, null, 1).el);
+    R.append(this.slider('Brightness', null, 0.3, 2.5, s.brightness, (v) => (this.s.brightness = v), (v) => `${Math.round(v * 100)}%`, false, null, 1).el);
+    R.append(this.select('Quality', 'quality', QUALITY));
+    R.append(this.toggle('Click sounds', 'sounds'));
     R.append(h('div', { class: 'bv-keys' }, `Keys: 1–9, 0 forms · / ask · hold M speak · T time travel · V view · F focus · Esc close`));
   }
 
-  slider(label, right, min, max, val, on, fmt, accent = false, onEnd) {
-    const input = h('input', { type: 'range', class: 'bv-range' + (accent ? ' accent' : ''), min, max, step: (max - min) / 400, value: val });
+  // home: the default value. The thumb sticks to it a little, and a double-click goes back to it.
+  slider(label, right, min, max, val, on, fmt, accent = false, onEnd, home = null) {
+    const input = h('input', { type: 'range', class: 'bv-range' + (accent ? ' accent' : ''), min, max, step: (max - min) / 400, value: val, title: home !== null ? 'Double-click to reset' : null });
+    let athome = home !== null && +val === home;
     const out = h('em', {}, fmt ? fmt(val) : right || '');
     const paint = () => input.style.setProperty('--r', (input.value - min) / (max - min));
     paint();
-    input.addEventListener('input', () => {
+    const apply = (v) => {
       paint();
-      on(+input.value);
-      if (fmt) out.textContent = fmt(+input.value);
+      on(v);
+      if (fmt) out.textContent = fmt(v);
+    };
+    let keys = false; // arrow keys move in tiny steps: no magnet, or they'd get stuck
+    input.addEventListener('keydown', () => (keys = true));
+    input.addEventListener('pointerdown', () => (keys = false));
+    input.addEventListener('input', () => {
+      const near = home !== null && !keys && Math.abs(input.value - home) < (max - min) * 0.02;
+      if (near) input.value = home;
+      if (near && !athome) tick(this.s.sounds, 1.5, 0.6);
+      athome = near;
+      apply(near ? home : +input.value);
+    });
+    if (home !== null) input.addEventListener('dblclick', () => {
+      input.value = home;
+      apply(home);
+      tick(this.s.sounds, 1.5);
+      if (onEnd) onEnd(); else this.save();
     });
     input.addEventListener('change', () => (onEnd ? onEnd() : this.save()));
     const el = h('div', { class: 'bv-slider' }, h('div', { class: 'bv-kv' }, h('span', {}, label), out), input);
@@ -1111,7 +1152,12 @@ export class BrainUI {
     }
     if (key === 'clusterBy') this.engine.relayout(1.6);
     this.save();
-    this.renderRight();
+    if (key === 'theme') this.picked = v;
+    if (key === 'quality') this.engine.applyQuality();
+    // A toggle finishes its slide before the panel is redrawn.
+    clearTimeout(this._rr);
+    if (key === 'matchTheme') this._rr = setTimeout(() => this.renderRight(), 280);
+    else this.renderRight();
     if (key === 'theme' || key === 'colorBy' || key === 'userColor' || key === 'matchTheme') this.renderLeft();
   }
 
@@ -1122,6 +1168,7 @@ export class BrainUI {
     s.mix = id === 'brain' ? 0 : 1;
     this.engine.morphTo(id);
     this.save();
+    this.picked = id;
     this.renderRight();
   }
 

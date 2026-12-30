@@ -25,7 +25,8 @@
 - **Export.** Save a screenshot, a 4× poster, a 360° spin video or a time-lapse video. Videos save as MP4 where the system supports it.
 - **Your own words.** The Text form spells any word you type (your name, say) out of your notes. In every shape form, each group of notes gets its own region.
 - **6 themes.** Cosmos, Forest, Ember, Ice, Synthwave and Mono.
-- **Smooth on any computer.** It checks how fast your graphics chip is and, only if needed, renders a little softer so animations stay smooth. When you're working elsewhere in Obsidian it slows to 30 fps to keep your laptop cool.
+- **Smooth on any computer.** It times your graphics chip and picks the sharpest picture that still leaves room for 60 fps, then remembers it for that device. When it has to save work it lowers pixel density first and keeps the glow and the fine lines. Prefer to choose? View → Quality. When you're working elsewhere in Obsidian it slows to 30 fps to keep your laptop cool.
+- **Nice to touch.** Buttons spring, toggles stretch, theme colors sweep up the body, and a ring spreads from the note you click. Sliders stick lightly at 100%; double-click one to reset it. Optional click sounds are in the View panel. All of it respects your system's reduced-motion setting.
 - **Welcome screen.** Opens with a greeting, a one-line recap of your week (written by Claude if you added a key), a note worth revisiting, your edit streak and your brain's size. Press Enter to fly in.
 - **Optional lock.** A PIN or password, plus Touch ID on Macs that have it. Only a salted hash is kept, on that device. It hides Neuralux, not your notes: they stay plain files.
 - **Works on your phone.** On Obsidian mobile the panels turn into bottom sheets, the ask box goes full width, and notes open as a full-height card. Tap a glowing dot to open it.

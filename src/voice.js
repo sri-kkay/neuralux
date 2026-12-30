@@ -2,27 +2,29 @@
 // running on this device (no audio leaves it). The model downloads once
 // (about 41 MB) and is cached by the app after that. Tiny English Whisper:
 // about 1 second for a spoken question.
-import { pipeline, env } from '@huggingface/transformers';
 
 const MODEL = 'onnx-community/whisper-tiny.en';
 const RATE = 16000; // Whisper wants 16 kHz mono
-env.allowLocalModels = false;
 
 let asr = null; // Promise<pipeline>
 
 export function loadModel(onProgress) {
   if (!asr) {
     const files = new Map();
-    asr = pipeline('automatic-speech-recognition', MODEL, {
-      dtype: 'q8',
-      device: 'wasm',
-      progress_callback: (p) => {
-        if (p.status !== 'progress' || !p.total) return;
-        files.set(p.file, [p.loaded, p.total]);
-        let a = 0, b = 0;
-        for (const [l, t] of files.values()) { a += l; b += t; }
-        onProgress?.(a / b, b);
-      },
+    // Loaded on first use: it's most of the plugin's size, and most people never talk to it.
+    asr = import('@huggingface/transformers').then(({ pipeline, env }) => {
+      env.allowLocalModels = false;
+      return pipeline('automatic-speech-recognition', MODEL, {
+        dtype: 'q8',
+        device: 'wasm',
+        progress_callback: (p) => {
+          if (p.status !== 'progress' || !p.total) return;
+          files.set(p.file, [p.loaded, p.total]);
+          let a = 0, b = 0;
+          for (const [l, t] of files.values()) { a += l; b += t; }
+          onProgress?.(a / b, b);
+        },
+      });
     }).catch((e) => {
       asr = null;
       throw e;

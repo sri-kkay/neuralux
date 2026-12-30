@@ -2,10 +2,7 @@
 // glowing link lines with travelling pulses, bloom, morphs between forms.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { GlowComposer } from './glow.js';
 import { buildBody, rng, gauss, randDir, K, BRAIN_C } from './shapes.js';
 import { layout, FORMS } from './layouts.js';
 import { makeShape } from './custom.js';
@@ -13,15 +10,31 @@ import { THEMES, hexToRgb, ramp, lerp3, flowColor } from './themes.js';
 
 const STAGGER = 0.5;
 const FLY = 0.45;
-const lin = (c) => c.map((v) => Math.pow(v, 2.2));
-const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+// Quality steps, sharpest first: pixel density, and the share of dots drawn (the
+// ones left get slightly bigger and brighter). Pixels cost far more than dots, so
+// the fine lines stay until the very end, and the glow is the same at every step.
+const LEVELS = [
+  { pr: 2, dots: 1 },
+  { pr: 1.5, dots: 1 },
+  { pr: 1.25, dots: 1 },
+  { pr: 1, dots: 0.85 },
+  { pr: 0.9, dots: 0.7 },
+  { pr: 0.75, dots: 0.5 },
+];
+const FIXED = { best: 0, balanced: 2, fast: 4 }; // the Quality setting; anything else = auto
+const SWEEP = 0.5; // colour changes travel up the body instead of switching all at once
+const sweep = (mix, delay) => smooth(Math.min(1, Math.max(0, mix * (1 + SWEEP) - delay * SWEEP)));
 const smooth = (t) => t * t * (3 - 2 * t);
+const lin = (c) => c.map((v) => Math.pow(v, 2.2));
+const LIN = Float32Array.from({ length: 4096 }, (_, i) => Math.pow(i / 4095, 2.2));
+const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 const COMMON_GLSL = /* glsl */ `
 uniform float uMix, uTime, uColorMix, uFocus, uBright, uCurve;
 uniform sampler2D uState; uniform vec2 uStateSize;
 float easeIO(float t){ return t < 0.5 ? 4.0*t*t*t : 1.0 - pow(-2.0*t + 2.0, 3.0) / 2.0; }
 float progress(float delay){ return easeIO(clamp((uMix - delay * ${STAGGER.toFixed(2)}) / ${(1 - STAGGER).toFixed(2)}, 0.0, 1.0)); }
+float sweep(float delay){ return smoothstep(0.0, 1.0, clamp(uColorMix * ${(1 + SWEEP).toFixed(2)} - delay * ${SWEEP.toFixed(2)}, 0.0, 1.0)); }
 vec3 flyOff(float ph, float e){ return sin(e * 3.14159265) * vec3(sin(ph*40.0), cos(ph*31.0), sin(ph*17.0)) * ${FLY.toFixed(2)}; }
 // Galaxy (Nebula) bends links into arcs that bow away from the centre; uCurve = 0 keeps them straight.
 vec3 curveAt(vec3 p1, vec3 p2, float t){
@@ -39,7 +52,7 @@ vec4 noteState(float idx){
 
 const POINT_VERT = /* glsl */ `
 ${COMMON_GLSL}
-uniform float uPx, uSize, uBodyVis, uNotesVis, uDust, uGlow, uAct;
+uniform float uPx, uSize, uBodyVis, uNotesVis, uDust, uGlow, uAct, uDotSize, uDotGain;
 attribute vec3 posA; attribute vec3 posB; attribute vec3 colA; attribute vec3 colB;
 attribute vec4 seed; attribute float noteIdx; attribute float extra;
 varying vec3 vColor; varying float vAlpha; varying float vKind;
@@ -51,7 +64,7 @@ void main(){
   float jig = kind < 0.5 ? 0.007 : 0.003;
   p += vec3(sin(uTime*0.9 + ph + p.y*2.0), cos(uTime*0.8 + ph*1.3 + p.x*2.0), sin(uTime*0.7 + ph*0.7 + p.z*2.0)) * jig;
 
-  vec3 col = mix(colA, colB, uColorMix);
+  vec3 col = mix(colA, colB, sweep(seed.x));
   float size = 1.0, alpha = 1.0;
   float sj = 0.6 + 0.8 * fract(seed.y * 7.13);
   if (kind < 0.5)      { size = 1.8 * sj; alpha = 0.34 * uDust; }
@@ -66,6 +79,8 @@ void main(){
       alpha *= 1.0 + smoothstep(0.9, 1.0, w) * 1.5; }
   else if (kind < 5.5) { size = 1.6 * sj; alpha = 0.08; }
   else                 { size = 1.8 * sj; alpha = 0.5; }
+
+  if (kind < 0.5 || kind > 2.5) { size *= uDotSize; alpha *= uDotGain; } // fewer dots: make each count for more
 
   float tw = 0.72 + 0.28 * sin(uTime * (1.3 + seed.z * 3.0) + ph * 3.0);
   if (kind > 0.5 && kind < 1.5) tw = 0.88 + 0.12 * sin(uTime * 1.7 + ph);
@@ -109,7 +124,7 @@ void main(){
     gl_FragColor = vec4(col * a * vAlpha, 1.0);
     return;
   }
-  float a = exp(-d2 * 9.0) + exp(-d2 * 3.0) * 0.28 * uGlow;
+  float g = exp(-d2 * 3.0), a = g * g * g + g * 0.28 * uGlow;
   gl_FragColor = vec4(vColor * a * vAlpha, 1.0);
 }`;
 
@@ -128,7 +143,7 @@ void main(){
   vec4 s1 = noteState(ends.x), s2 = noteState(ends.y);
   float hl = min(s1.r, s2.r) * uFocus;
   vAlpha = (uLinkAlpha * 1.5 * mix(1.0, 0.25, uFocus) + hl * 1.6) * s1.g * s2.g * uBright;
-  vColor = mix(mix(caA, caB, uColorMix), mix(cbA, cbB, uColorMix), lt);
+  vColor = mix(mix(caA, caB, sweep(dd.x)), mix(cbA, cbB, sweep(dd.y)), lt);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`;
 const LINE_FRAG = /* glsl */ `
@@ -278,12 +293,12 @@ export class BrainEngine {
     canvas.className = 'bv-canvas';
     root.appendChild(canvas);
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
-    // Phones and tablets: a little less resolution and dust keeps it smooth.
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+    // Phones and tablets: a little less resolution (the dots are tiny there anyway).
     this.lite = !!window.matchMedia?.('(pointer: coarse)').matches;
     this.prMax = Math.min(window.devicePixelRatio || 1, this.lite ? 1.5 : 2);
     this.renderer.setPixelRatio(this.prMax);
-    this.quality = 0; // 0 = full; each step down trades a little sharpness for speed (see govern())
+    this.quality = 0; // index into LEVELS; see govern()
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.05, 400);
     this.camera.position.set(6, 1.2, 10.5);
@@ -299,6 +314,7 @@ export class BrainEngine {
       uMix: { value: 0 }, uTime: { value: 0 }, uColorMix: { value: 1 }, uFocus: { value: 0 }, uBright: { value: 1 },
       uState: { value: null }, uStateSize: { value: new THREE.Vector2(1, 1) },
       uPx: { value: 1 }, uSize: { value: 1 }, uBodyVis: { value: 1 }, uNotesVis: { value: 1 }, uDust: { value: 1 }, uGlow: { value: 1 },
+      uDotSize: { value: 1 }, uDotGain: { value: 1 },
       uLinkAlpha: { value: 0.05 }, uCurve: { value: 0 }, uAct: { value: 0 },
     };
 
@@ -334,11 +350,7 @@ export class BrainEngine {
 
     this.initNebula();
 
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.55, 0.1);
-    this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
+    this.composer = new GlowComposer(this.renderer, this.scene, this.camera);
 
     // labels
     this.labelLayer = document.createElement('div');
@@ -398,6 +410,7 @@ export class BrainEngine {
 
     this.themeCur = null;
     this.applyTheme(true);
+    this.startQuality();
     this.running = true;
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
@@ -406,11 +419,12 @@ export class BrainEngine {
   // ---- data ---------------------------------------------------------------
   setData(d) {
     this.d = d;
+    this.colorOf = new Map();
     const N = d.notes.length;
     this.N = N;
     const body = buildBody(7, 0.7);
     const B = body.kind.length;
-    const DUST_BUDGET = Math.max(30000, Math.min(80000, N * 420)) * (this.lite ? 0.55 : 1);
+    const DUST_BUDGET = Math.max(30000, Math.min(80000, N * 420));
     const w = d.notes.map((n) => 1 + 0.6 * Math.sqrt(n.deg));
     const ws = w.reduce((a, b) => a + b, 0) || 1;
     const dustOf = [];
@@ -495,9 +509,26 @@ export class BrainEngine {
     g.setAttribute('noteIdx', new THREE.BufferAttribute(owner, 1));
     g.setAttribute('extra', new THREE.BufferAttribute(extra, 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4);
-    this.points = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: this.uni, vertexShader: POINT_VERT, fragmentShader: POINT_FRAG, ...additive() }));
-    this.points.frustumCulled = false;
-    this.scene.add(this.points);
+    // Two draws share these buffers: notes + dust, and the body (skipped when it's
+    // hidden). Each one's index lists every 16th dot, then the next 16th, and so on,
+    // so drawing just the first part thins the cloud evenly.
+    const thin = (from, to, lead) => {
+      const ix = new Uint32Array(lead + to - from);
+      let q = 0;
+      for (; q < lead; q++) ix[q] = q;
+      for (let st = 0; st < 16; st++) for (let k = from + ((st * 7) % 16); k < to; k += 16) ix[q++] = k;
+      return new THREE.BufferAttribute(ix, 1);
+    };
+    g.setIndex(thin(2 * N, bodyStart, 2 * N));
+    const bg = new THREE.BufferGeometry();
+    for (const [k, v] of Object.entries(g.attributes)) bg.setAttribute(k, v);
+    bg.setIndex(thin(bodyStart, P, 0));
+    const mat = new THREE.ShaderMaterial({ uniforms: this.uni, vertexShader: POINT_VERT, fragmentShader: POINT_FRAG, ...additive() });
+    this.points = new THREE.Points(g, mat);
+    this.bodyPts = new THREE.Points(bg, mat);
+    this.points.frustumCulled = this.bodyPts.frustumCulled = false;
+    this.scene.add(this.points, this.bodyPts);
+    this.setDots(LEVELS[this.quality].dots);
 
     this.buildLinks();
 
@@ -548,11 +579,12 @@ export class BrainEngine {
     jobs.push(() => this.warmNebula());
     const next = () => {
       if (!this.running || !jobs.length) return;
-      if (this.trans) { this.warmTimer = setTimeout(next, 400); return; } // never compete with a morph
+      if (this.trans && !this.hold) { this.warmTimer = setTimeout(next, 400); return; } // never compete with a morph
       jobs.shift()();
       idle(next, { timeout: 1500 });
     };
-    this.warmTimer = setTimeout(next, 4000);
+    // Behind the welcome screen nothing is moving, so get it done there.
+    this.warmTimer = setTimeout(next, this.hold ? 900 : 4000);
   }
 
   warmNebula() {
@@ -584,6 +616,17 @@ export class BrainEngine {
       m.get(k).notes.push(i);
     });
     return [...m.values()].sort((a, b) => b.notes.length - a.notes.length || a.key.localeCompare(b.key));
+  }
+
+  // Draw this share of the dust and body dots (0..1). Fewer dots are drawn a bit
+  // bigger and brighter, so the shape keeps the same weight.
+  setDots(f) {
+    if (!this.points) return;
+    const lead = 2 * this.N, dust = this.bodyStart - lead;
+    this.points.geometry.setDrawRange(0, lead + Math.ceil(dust * f));
+    this.bodyPts.geometry.setDrawRange(0, Math.ceil((this.P - this.bodyStart) * f));
+    this.uni.uDotSize.value = Math.pow(f, -0.15);
+    this.uni.uDotGain.value = Math.pow(f, -0.6);
   }
 
   buildLinks() {
@@ -687,6 +730,12 @@ export class BrainEngine {
     return hexToRgb(pal[idx % pal.length]);
   }
   groupColor(key) {
+    const id = this.s.clusterBy + '|' + key;
+    let c = this.colorOf.get(id);
+    if (!c) this.colorOf.set(id, (c = this.findGroupColor(key)));
+    return c;
+  }
+  findGroupColor(key) {
     const by = this.s.clusterBy === 'area' ? 'area' : 'folder';
     const i = this.d.notes.findIndex((n) => n[by] === key || n.area === key);
     return i < 0 ? [1, 1, 1] : this.noteColor(i);
@@ -702,52 +751,58 @@ export class BrainEngine {
     const P = this.P, N = this.N;
     const out = new Float32Array(P * 3);
     const r = rng(23);
+    // 145,000 dots: plain numbers and a lookup table here, no arrays per dot, so
+    // switching theme doesn't stall a slow CPU. w = how far to wash toward white.
+    const put = (k, c, dim, w) => {
+      for (let q = 0; q < 3; q++) {
+        const v = c[q] * dim;
+        out[k * 3 + q] = LIN[Math.max(0, Math.min(4095, ((v + (1 - v) * w) * 4095 + 0.5) | 0))];
+      }
+    };
     const nc = this.d.notes.map((_, i) => this.noteColor(i));
     const uc = this.s.userColor;
     const bodyBase = uc === 'rainbow' ? hexToRgb(th.body) : lerp3(hexToRgb(uc), [1, 1, 1], 0.18);
-    const white = [1, 1, 1];
+    const skin = uc === 'rainbow' ? hexToRgb(th.accent) : bodyBase;
+    for (let k = 0; k < N; k++) put(k, nc[k], 1, 0.25);
+    for (let k = N; k < 2 * N; k++) put(k, nc[k - N], 1, 0.35);
+    for (let k = 2 * N; k < this.bodyStart; k++) {
+      const x = r();
+      put(k, nc[this.owner[k]], 1, x < 0.05 ? 0.75 : x * x * x * x * 0.45);
+    }
     // Match theme: body takes the theme's gradient, flowing from the brain down
     const flow = this.s.matchTheme;
     const bp = this.ctxBase.bodyPos;
     let y0 = 1e9, y1 = -1e9;
-    if (flow) for (let j = 1; j < bp.length; j += 3) { y0 = Math.min(y0, bp[j]); y1 = Math.max(y1, bp[j]); }
-    for (let k = 0; k < P; k++) {
-      let c;
+    let grad;
+    if (flow) {
+      for (let j = 1; j < bp.length; j += 3) { y0 = Math.min(y0, bp[j]); y1 = Math.max(y1, bp[j]); }
+      // pastel like the brain: wash toward white, dim only a little
+      grad = Array.from({ length: 256 }, (_, i) => lerp3(flowColor(this.s.theme, i / 255), [1, 1, 1], 0.4));
+    }
+    for (let k = this.bodyStart; k < P; k++) {
       const kd = this.kind[k];
-      if (k < N) c = lerp3(nc[k], white, 0.25);
-      else if (k < 2 * N) c = lerp3(nc[k - N], white, 0.35);
-      else if (k < this.bodyStart) {
-        const base = nc[this.owner[k]];
-        const x = r();
-        c = lerp3(base, white, x < 0.05 ? 0.75 : Math.pow(x, 4) * 0.45);
-      } else {
-        const y = this.Bl ? 0 : 0;
-        void y;
-        const v = 0.7 + 0.3 * r();
-        if (flow) {
-          const yt = (y1 - bp[(k - this.bodyStart) * 3 + 1]) / (y1 - y0 || 1);
-          // pastel like the brain: wash toward white, dim only a little
-          const fc = lerp3(flowColor(this.s.theme, yt + (r() - 0.5) * 0.08), white, 0.4);
-          if (kd === K.SPINE) c = lerp3(fc, white, 0.45);
-          else if (kd === K.SKIN) c = fc.map((q) => q * 0.92);
-          else c = fc.map((q) => q * (0.85 + 0.15 * r()));
-        } else if (kd === K.SPINE) c = lerp3(bodyBase, white, 0.55);
-        else if (kd === K.SKIN) c = (uc === 'rainbow' ? hexToRgb(th.accent) : bodyBase).map((q) => q * 0.8);
-        else c = bodyBase.map((q) => q * v);
-      }
-      const l = lin(c);
-      out[k * 3] = l[0];
-      out[k * 3 + 1] = l[1];
-      out[k * 3 + 2] = l[2];
+      const v = 0.7 + 0.3 * r();
+      if (flow) {
+        const yt = (y1 - bp[(k - this.bodyStart) * 3 + 1]) / (y1 - y0 || 1) + (r() - 0.5) * 0.08;
+        const fc = grad[Math.max(0, Math.min(255, Math.round(yt * 255)))];
+        if (kd === K.SPINE) put(k, fc, 1, 0.45);
+        else put(k, fc, kd === K.SKIN ? 0.92 : 0.85 + 0.15 * r(), 0);
+      } else if (kd === K.SPINE) put(k, bodyBase, 1, 0.55);
+      else if (kd === K.SKIN) put(k, skin, 0.8, 0);
+      else put(k, bodyBase, v, 0);
     }
     return out;
   }
 
-  recolor(dur = 0.9) {
+  recolor(dur = 1.1) {
     if (!this.d) return;
-    const m = smooth(Math.min(1, this.uni.uColorMix.value));
+    this.colorOf = new Map();
+    const cm = this.uni.uColorMix.value;
     const a = this.attr.colA.array, b = this.attr.colB.array;
-    for (let k = 0; k < a.length; k++) a[k] = a[k] + (b[k] - a[k]) * m;
+    for (let k = 0; k < this.P; k++) {
+      const m = sweep(cm, this.seed[k * 4]);
+      for (let c = k * 3; c < k * 3 + 3; c++) a[c] += (b[c] - a[c]) * m;
+    }
     b.set(this.computeColors());
     this.uni.uColorMix.value = 0;
     this.colorAnim = { t0: this.t, dur };
@@ -765,7 +820,7 @@ export class BrainEngine {
     this.root.style.setProperty('--bv-accent3', th.swatch[2]);
     this.root.dataset.theme = this.s.theme;
     this.neb.dirty = true;
-    this.recolor(1.1);
+    this.recolor(1.4);
   }
 
   // ---- nebula (galaxy form) -----------------------------------------------
@@ -905,8 +960,10 @@ export class BrainEngine {
   // Current per-particle positions, matching the shader exactly.
   snapshot() {
     const A = this.A.pos, B = this.Bl.pos, P = this.P, sd = this.seed;
-    const out = new Float32Array(P * 3);
     const mix = this.uni.uMix.value;
+    if (mix === 0) return A; // at rest, every dot is exactly where its form put it
+    if (mix === 1) return B;
+    const out = new Float32Array(P * 3);
     for (let k = 0; k < P; k++) {
       const e = ease(Math.min(1, Math.max(0, (mix - sd[k * 4] * STAGGER) / (1 - STAGGER))));
       const ph = sd[k * 4 + 1];
@@ -1100,6 +1157,12 @@ export class BrainEngine {
   }
   flash(i) {
     if (this.cur) this.cur.f[i] = 1;
+    this.stateDirty = true;
+  }
+  // A note is being edited right now: full glow.
+  glow(i) {
+    if (this.act) this.act[i] = 1;
+    this.stateDirty = true;
   }
 
   // ---- frame --------------------------------------------------------------
@@ -1161,53 +1224,98 @@ export class BrainEngine {
     this.frame(dt);
   }
 
-  // Auto quality. Once the brain is on screen, time a few frames drawn back to
-  // back (the real GPU cost on this machine). Too slow for 60 fps? Step down and
-  // test again: render a little softer (the glow hides it), then drop the
-  // frosted-glass blur behind panels and labels, which is costly on weak GPUs.
-  // After that, if frames keep arriving late (say a fanless laptop heating up),
-  // step down one more. Fast machines never step down, so they keep the full look.
+  // Auto quality: aim for 60 fps on whatever this device is.
+  //  - Start from what worked here last time, or a guess from the hardware.
+  //  - Once the brain is on screen, time real frames (the true GPU cost) and step
+  //    up or down until a frame fits with room to spare.
+  //  - Then keep watching. If frames keep arriving late (a laptop heating up),
+  //    step down; if that didn't help, the GPU wasn't the problem, so step back.
+  startQuality() {
+    const gl = this.renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    this.gpu = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    let q = 0;
+    const weak = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4;
+    if (/swiftshader|llvmpipe|basic render|software/i.test(this.gpu)) q = 5;
+    else if (weak) q = 3;
+    else if (this.lite) q = 2;
+    try {
+      const was = JSON.parse(localStorage.getItem('neuralux-quality'));
+      if (was?.gpu === this.gpu && LEVELS[was.q]) q = was.q;
+    } catch { /* storage blocked */ }
+    this.autoQ = q;
+    this.applyQuality();
+  }
+  // The Quality setting changed (or first run).
+  applyQuality() {
+    const fixed = FIXED[this.s.quality];
+    this.gov = null;
+    this.setQuality(fixed ?? this.autoQ);
+  }
   govern(now) {
-    const g = this.gov || (this.gov = { t0: now, n: 0, bad: 0, test: now + 2500, tests: 0 });
-    if (!this.d) return;
-    if (g.test && now > g.test && !this.trans) {
-      const ms = Math.min(this.gpuCost(), this.gpuCost());
-      g.tests++;
-      g.lastTest = ms;
-      if (ms > 9 && this.quality < 3) {
-        this.setQuality(this.quality + 1);
-        g.test = now + 400;
-      } else g.test = 0;
-      return Object.assign(g, { t0: now + 1, n: 0 });
+    const g = this.gov || (this.gov = { t0: now, n: 0, late: 0, bad: 0, test: now + 2500, tests: 0, up: true });
+    if (!this.d || FIXED[this.s.quality] !== undefined) return;
+    const learn = (q) => {
+      this.setQuality(q);
+      this.autoQ = q;
+      try { localStorage.setItem('neuralux-quality', JSON.stringify({ gpu: this.gpu, q })); } catch { /* storage blocked */ }
+    };
+    const max = LEVELS.length - 1;
+    // Crawling already (say during the intro)? Test right away instead of waiting.
+    // Only a test can lower quality: slow frames alone may just be a throttled tab.
+    let soon = false;
+    if (this.last && !this.rec && !this.hold) {
+      g.late = now - this.last > 45 ? g.late + 1 : Math.max(0, g.late - 1);
+      soon = g.late >= 8 && now > (g.soonAt || 0);
+      if (soon) { g.late = 0; g.soonAt = now + (g.wait = (g.wait || 2500) * 2); g.test ||= now; }
     }
-    if (g.test || !this.last || this.rec || this.trans) return Object.assign(g, { t0: now, n: 0 });
+    if (soon || (g.test && now > g.test && !this.trans && !this.rec)) {
+      const ms = this.gpuCost();
+      g.test = now + 400;
+      if (++g.tests > 10) g.test = 0;
+      else if (ms > 9 && this.quality < max) {
+        if (!soon) g.up = false; // found the ceiling
+        learn(Math.min(max, this.quality + (ms > 24 ? 2 : 1)));
+      } else if (ms < 6 && this.quality > 0 && g.up) learn(this.quality - 1);
+      else { g.test = 0; learn(this.quality); }
+      return Object.assign(g, { t0: now + 1, n: 0, late: 0 });
+    }
+    if (g.test || g.lock || !this.last || this.rec || this.trans) return Object.assign(g, { t0: now, n: 0 });
     g.n++;
     if (now - g.t0 < 2000) return;
     const gap = (now - g.t0) / g.n;
-    Object.assign(g, { t0: now, n: 0, bad: gap > 22 ? g.bad + 1 : 0, gap });
-    if (g.bad >= 3 && this.quality < 4) {
-      g.bad = 0;
-      this.setQuality(this.quality + 1);
+    Object.assign(g, { t0: now, n: 0, bad: gap > 19.5 ? g.bad + 1 : 0, gap });
+    if (g.bad < 3) return;
+    g.bad = 0;
+    if (g.from !== undefined && gap > g.fromGap * 0.93) {
+      learn(g.from);
+      g.lock = true;
+    } else if (this.quality < max) {
+      Object.assign(g, { from: this.quality, fromGap: gap });
+      learn(this.quality + 1);
     }
   }
-  // Milliseconds of GPU work per frame: draw 4 frames, wait for them to finish.
+  // Milliseconds of GPU work per frame, waiting for each batch to finish. Slow
+  // devices get one frame, so the check itself never causes a visible hitch.
   gpuCost() {
     const gl = this.renderer.getContext(), px = new Uint8Array(4);
-    this.composer.render();
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-    const t = performance.now();
-    for (let i = 0; i < 4; i++) this.composer.render();
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-    return (performance.now() - t) / 4;
+    const run = (k) => {
+      const t = performance.now();
+      for (let i = 0; i < k; i++) this.composer.render();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return (performance.now() - t) / k;
+    };
+    run(1);
+    const one = Math.min(run(1), run(1));
+    return one > 20 ? one : Math.min(run(4), run(4));
   }
   setQuality(q) {
     this.quality = q;
-    const pr = [this.prMax, Math.min(this.prMax, 1.5), Math.min(this.prMax, 1.25), Math.min(this.prMax, 1), Math.min(this.prMax, 0.85)][q];
+    const L = LEVELS[q], pr = Math.min(this.prMax, L.pr);
+    this.setDots(L.dots);
     this.renderer.setPixelRatio(pr);
-    this.composer.setPixelRatio?.(pr);
     this.root.classList.toggle('bv-lite', q >= 2);
     this.resize();
-    this.hooks.onQuality?.(q);
   }
 
   frame(dt) {
@@ -1216,8 +1324,7 @@ export class BrainEngine {
     u.uSize.value = s.pointSize;
     u.uBright.value = s.brightness;
     u.uGlow.value = s.glow;
-    this.bloom.strength = 0.55 * s.glow;
-    this.bloom.radius = 0.5 + 0.15 * s.glow;
+    this.composer.set(0.55 * s.glow, 0.5 + 0.15 * s.glow);
 
     const tc = this.themeCur, tt = this.themeTarget;
     const k = 1 - Math.exp(-dt * 3);
@@ -1233,7 +1340,7 @@ export class BrainEngine {
 
     if (this.colorAnim) {
       const p = Math.min(1, (this.t - this.colorAnim.t0) / this.colorAnim.dur);
-      u.uColorMix.value = smooth(p);
+      u.uColorMix.value = p; // each dot eases on its own (sweep)
       if (p >= 1) this.colorAnim = null;
     }
     if (this.hold) {
@@ -1258,6 +1365,7 @@ export class BrainEngine {
     this.bodyShow = want(this.bodyShow ?? 1, s.showBody ? 1 : 0, 4);
     this.notesShow = want(this.notesShow ?? 1, s.showNotes ? 1 : 0, 4);
     u.uBodyVis.value = this.bodyVis() * this.bodyShow;
+    this.bodyPts.visible = u.uBodyVis.value > 0.002;
     u.uDust.value = 1 + 0.9 * (1 - this.bodyVis());
     u.uNotesVis.value = this.notesShow;
     this.actShow = want(this.actShow ?? 0, s.activity === false ? 0 : 1, 3);
@@ -1320,6 +1428,8 @@ export class BrainEngine {
   updateOrbs() {
     const N = this.N, A = this.A.pos, B = this.Bl.pos, sd = this.seed, o = this.orbCur;
     const mix = this.uni.uMix.value;
+    if (this._om === mix && this._oa === A && this._ob === B && this._oo === o) return; // nothing moved
+    Object.assign(this, { _om: mix, _oa: A, _ob: B, _oo: o });
     for (let i = 0; i < N; i++) {
       const e = ease(Math.min(1, Math.max(0, (mix - sd[i * 4] * STAGGER) / (1 - STAGGER))));
       const f = Math.sin(e * Math.PI) * FLY, ph = sd[i * 4 + 1];
@@ -1343,13 +1453,16 @@ export class BrainEngine {
     let best = -1, bd = this.touch ? 30 * 30 : 15 * 15;
     if (this.mouse.down) return;
     if (mx > -1e3 && this.s.showNotes) {
-      const q = [0, 0, 0];
-      const cv = this.cur;
-      for (let i = 0; i < this.N; i++) {
-        if (cv.v[i] < 0.5) continue;
-        this.project(this.orbCur.subarray(i * 3, i * 3 + 3), q);
-        if (q[2] > 1) continue;
-        const d = (q[0] - mx) ** 2 + (q[1] - my) ** 2;
+      const o = this.orbCur, vis = this.cur.v, W = this.w / 2, H = this.h / 2;
+      const m = (this._pv || (this._pv = new THREE.Matrix4())).multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).elements;
+      for (let i = 0, k = 0; i < this.N; i++, k += 3) {
+        if (vis[i] < 0.5) continue;
+        const x = o[k], y = o[k + 1], z = o[k + 2];
+        const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+        if (w <= 0) continue; // behind the camera
+        const dx = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w + 1) * W - mx;
+        const dy = (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) * H - my;
+        const d = dx * dx + dy * dy;
         if (d < bd) { bd = d; best = i; }
       }
     }
@@ -1366,9 +1479,19 @@ export class BrainEngine {
   updateState(dt) {
     const N = this.N, cv = this.cur, sdat = this.stateData;
     const h = this.hover >= 0 ? this.hover : this.pinned ?? -1;
-    const nb = h >= 0 ? new Set(this.d.neighbors[h]) : null;
     const f = this.filter;
     const k = 1 - Math.exp(-dt * 7);
+    const tgt = h >= 0 ? (f ? 1 : 0.75) : f ? 1 : 0;
+    this.uni.uFocus.value += (tgt - this.uni.uFocus.value) * k;
+    // Every fade has landed and nothing new was asked for: leave the texture alone.
+    const w = this._want || (this._want = {});
+    const same = w.h === h && w.f === f && w.t === this.timeCut && w.k === this.keep && w.cv === cv && w.act === this.act;
+    if (same && this.still && !this.stateDirty) return;
+    if (w.h !== h || !w.nb) w.nb = h >= 0 ? new Set(this.d.neighbors[h]) : null;
+    Object.assign(w, { h, f, t: this.timeCut, k: this.keep, cv, act: this.act });
+    this.stateDirty = false;
+    const nb = w.nb, kf = Math.exp(-dt * 2.2);
+    let far = 0;
     const kv = 1 - Math.exp(-dt * 4);
     for (let i = 0; i < N; i++) {
       let e = 0;
@@ -1377,15 +1500,15 @@ export class BrainEngine {
       cv.e[i] += (e - cv.e[i]) * k;
       const vis = this.d.notes[i].time <= this.timeCut && (!this.keep || this.keep.has(i)) ? 1 : 0;
       cv.v[i] += (vis - cv.v[i]) * kv;
-      cv.f[i] *= Math.exp(-dt * 2.2);
+      cv.f[i] *= kf;
+      far = Math.max(far, Math.abs(e - cv.e[i]), Math.abs(vis - cv.v[i]), cv.f[i]);
       sdat[i * 4] = cv.e[i] * 255;
       sdat[i * 4 + 1] = cv.v[i] * 255;
       sdat[i * 4 + 2] = cv.f[i] * 255;
       sdat[i * 4 + 3] = this.act[i] * 255;
     }
     this.stateTex.needsUpdate = true;
-    const tgt = h >= 0 ? (f ? 1 : 0.75) : f ? 1 : 0;
-    this.uni.uFocus.value += (tgt - this.uni.uFocus.value) * k;
+    this.still = far < 0.002;
   }
 
   // ---- labels -------------------------------------------------------------
@@ -1407,6 +1530,9 @@ export class BrainEngine {
       this.svg.appendChild(p);
       lines.push(p);
     }
+    if (fade === 0 && this._lf === 0 && this._ln === anchors.length) return; // all hidden already
+    this._lf = fade;
+    this._ln = anchors.length;
     const q = [0, 0, 0];
     const cen = lay?.labelCenter ? this.project(lay.labelCenter, [0, 0, 0]) : null;
     const cenDepth = lay?.labelCenter ? this.depthOf(lay.labelCenter) : 0;
@@ -1474,6 +1600,10 @@ export class BrainEngine {
       lines[i].style.opacity = 0;
     }
   }
+  // Where a note is on screen right now.
+  screenPos(i) {
+    return this.project(this.orbCur.subarray(i * 3, i * 3 + 3), [0, 0, 0]);
+  }
   depthOf(p) {
     const v = this._d || (this._d = new THREE.Vector3());
     return v.set(p[0], p[1], p[2]).applyMatrix4(this.camera.matrixWorldInverse).z * -1;
@@ -1489,17 +1619,17 @@ export class BrainEngine {
   // scale > 1 renders a bigger image than the screen (capped near 8K wide).
   screenshot(scale = 1) {
     const pr = this.renderer.getPixelRatio();
+    this.setDots(1); // pictures always get every dot
     const k = Math.max(1, Math.min(scale, 7680 / (this.w * pr)));
     if (k > 1) {
       this.renderer.setPixelRatio(pr * k);
-      this.composer.setPixelRatio?.(pr * k);
       this.resize();
     }
     this.composer.render();
     const url = this.canvas.toDataURL('image/png');
+    this.setDots(LEVELS[this.quality].dots);
     if (k > 1) {
       this.renderer.setPixelRatio(pr);
-      this.composer.setPixelRatio?.(pr);
       this.resize();
     }
     return url;
@@ -1533,7 +1663,7 @@ export class BrainEngine {
     return r.done;
   }
   disposeGeo() {
-    for (const o of [this.points, this.lines, this.pulses]) {
+    for (const o of [this.points, this.bodyPts, this.lines, this.pulses]) {
       if (!o) continue;
       this.scene.remove(o);
       o.geometry.dispose();
@@ -1547,7 +1677,7 @@ export class BrainEngine {
     this.ro.disconnect();
     this.disposeGeo();
     this.controls.dispose();
-    this.composer.dispose?.();
+    this.composer.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss?.();
   }

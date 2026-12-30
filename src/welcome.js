@@ -327,6 +327,7 @@ export class Welcome {
     this.ui.root.classList.remove('bv-welcome-on');
     this.ui.engine.holdIntro(false);
     this.ui.welcome = null;
+    if (this.ui.d) { this.ui.freshStats = true; this.ui.renderLeft(); } // numbers count up as the panel appears
     this.ui.root.focus({ preventScroll: true });
     setTimeout(() => { this.el.remove(); then?.(); }, then ? 450 : 600);
   }

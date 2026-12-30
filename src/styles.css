@@ -7,6 +7,7 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  overflow: clip; /* hidden can still be scrolled by focusing something off-screen */
   background: #020606;
   color: var(--bv-text);
   font: 12.5px/1.35 Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
@@ -27,17 +28,16 @@
   display: flex; align-items: center; gap: 6px;
   padding: 3px 9px 3px 7px;
   border-radius: 999px;
-  background: rgba(6, 10, 14, 0.72);
+  background: rgba(6, 10, 14, 0.8);
   border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
   box-shadow: 0 0 14px color-mix(in srgb, var(--c) 22%, transparent), inset 0 0 8px color-mix(in srgb, var(--c) 10%, transparent);
-  backdrop-filter: blur(6px);
   white-space: nowrap; font-size: 12px; font-weight: 500;
   will-change: transform, opacity; opacity: 0;
 }
 .bv-label i { width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 6px var(--c); }
 .bv-label span { color: var(--bv-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .bv-label span:empty { display: none; }
-.bv-label.bv-tick { background: none; border: none; box-shadow: none; padding: 0; color: rgba(255,255,255,.42); font-size: 11px; backdrop-filter: none; }
+.bv-label.bv-tick { background: none; border: none; box-shadow: none; padding: 0; color: rgba(255,255,255,.42); font-size: 11px; }
 .bv-label.bv-tick i, .bv-label.bv-tick span { display: none; }
 
 /* top bar */
@@ -102,7 +102,7 @@
 .bv-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .bv-stat { border: 1px solid var(--bv-line); border-radius: 9px; padding: 7px 4px 6px; text-align: center; background: rgba(255,255,255,.025); }
 .bv-stat b { display: block; font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.bv-stat span { font-size: 9px; letter-spacing: .1em; text-transform: uppercase; color: var(--bv-muted); }
+.bv-stat span { font-size: 9px; letter-spacing: .03em; white-space: nowrap; text-transform: uppercase; color: var(--bv-muted); }
 .bv-topn { display: flex; align-items: center; gap: 8px; padding: 3px 6px; margin: 0 -6px; border-radius: 6px; cursor: pointer; }
 .bv-topn:hover { background: rgba(255,255,255,.05); }
 .bv-topn i { font-style: normal; width: 15px; height: 15px; border-radius: 4px; display: grid; place-items: center; font-size: 10px; font-weight: 700; color: #061010;
@@ -244,7 +244,7 @@ body.bv-focus.is-hidden-frameless:not(.is-fullscreen) .bv-root { --bv-top: calc(
 .workspace-leaf-content[data-type="neuralux"] .view-content { padding: 0 !important; position: relative; overflow: hidden; }
 
 /* ---- v1.1: search results, hover card, filters, export, time-lapse, shapes ---- */
-.bv-tip { max-width: 290px; }
+.bv-tip { max-width: 290px; border-radius: 12px; }
 .bv-tip-x { display: none; margin-top: 7px; color: #c6ced6; font-size: 11.5px; line-height: 1.45; }
 .bv-tip-x.on { display: block; }
 .bv-tip-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
@@ -456,7 +456,8 @@ body.bv-focus.is-hidden-frameless:not(.is-fullscreen) .bv-root { --bv-top: calc(
 /* auto quality, step 2+: no live blur behind glass (costly on weak GPUs); a bit more opaque instead */
 .bv-lite { --bv-panel: rgba(9, 13, 17, 0.86); }
 .bv-lite *, .bv-lite *::before { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-.bv-lite .bv-label { background: rgba(6, 10, 14, 0.86); }
+.bv-lite .bv-label:not(.bv-tick) { background: rgba(6, 10, 14, 0.86); box-shadow: none; }
+.bv-lite .bv-wl-glow { filter: none; animation: none; }
 .bv-lite .bv-btn, .bv-lite .bv-search { background: rgba(10, 14, 18, .85) !important; }
 .bv-lite .bv-reader { background: rgba(7, 11, 15, .94); }
 
@@ -565,3 +566,57 @@ body.bv-focus.is-hidden-frameless:not(.is-fullscreen) .bv-root { --bv-top: calc(
 .bv-wl-bar.today.none i { background: color-mix(in srgb, var(--bv-accent) 35%, transparent); box-shadow: none; }
 .bv-phone .bv-wl-card:last-child { grid-column: 1 / -1; }
 .bv-phone.bv-welcome-on .bv-brand-txt { max-width: none; }
+
+
+/* ---- small touches ---------------------------------------------------------
+   Everything here animates only transform, scale, rotate, opacity or colour,
+   which the compositor handles, so it stays smooth on slow devices. */
+.bv-root { --bv-spring: cubic-bezier(.34, 1.56, .64, 1); }
+/* press: controls sink a little, then spring back */
+.bv-root :is(.bv-btn, .bv-theme, .bv-form, .bv-chip, .bv-seg button, .bv-rbtn, .bv-exp, .bv-model, .bv-wide, .bv-play, .bv-gear, .bv-tspeed, .bv-mic, .bv-ask-go, .bv-link, .bv-x, .bv-tclose, .bv-dot, .bv-wl-pill, .bv-wl-go) {
+  transition: scale .35s var(--bv-spring), transform .25s, background-color .2s, border-color .2s, color .2s, box-shadow .25s, opacity .2s; }
+.bv-root :is(.bv-btn, .bv-theme, .bv-form, .bv-chip, .bv-seg button, .bv-model, .bv-tspeed, .bv-link, .bv-wl-pill):active { scale: .94; transition-duration: .08s; }
+.bv-root :is(.bv-rbtn, .bv-play, .bv-gear, .bv-mic, .bv-ask-go, .bv-x, .bv-tclose, .bv-dot):active { scale: .86; transition-duration: .08s; }
+.bv-root :is(.bv-exp, .bv-wide, .bv-wl-go):active { scale: .98; transition-duration: .08s; }
+/* the card you just picked pops */
+.bv-root .pop { animation: bv-pop .4s var(--bv-spring); }
+@keyframes bv-pop { from { scale: .9; } }
+/* rows lean in, their dot swells */
+.bv-area > *, .bv-topn > * { transition: transform .25s cubic-bezier(.2, .8, .2, 1), background .6s, box-shadow .6s; }
+/* icons do a hint of what they mean */
+.bv-root :is(.bv-x, .bv-tclose, .bv-i-reset, .bv-rbtn, .bv-i-filter, .bv-i-camera) svg { transition: rotate .45s cubic-bezier(.2, .8, .2, 1), scale .3s var(--bv-spring); }
+.bv-i-sliders circle { transition: transform .35s var(--bv-spring); }
+.bv-ask-go svg { transition: translate .3s var(--bv-spring); }
+@media (hover: hover) {
+  .bv-area:hover > span, .bv-topn:hover > span { transform: translateX(2px); }
+  .bv-area:hover > i { transform: scale(1.3); }
+  .bv-root :is(.bv-x:not(.bv-lock-now), .bv-tclose):hover svg { rotate: 90deg; }
+  .bv-i-reset:hover svg { rotate: -120deg; }
+  .bv-root :is(.bv-i-filter, .bv-i-camera, .bv-rbtn):hover svg { scale: 1.12; }
+  .bv-i-sliders:hover circle:first-of-type { transform: translateX(-6px); }
+  .bv-i-sliders:hover circle:last-of-type { transform: translateX(5px); }
+  .bv-ask-go.ready:hover svg { translate: 0 -2px; }
+}
+.bv-i-reset:active svg { rotate: -360deg; }
+/* toggle: the knob stretches while pressed */
+.bv-root .bv-toggle i { transition: transform .3s cubic-bezier(.3, .9, .3, 1.2), width .2s, background .25s; }
+.bv-root .bv-toggle:active i { width: 14px; }
+.bv-root .bv-toggle.on:active i { transform: translateX(8px); }
+/* slider: the number lights up while you drag */
+.bv-slider em { transition: color .2s; font-variant-numeric: tabular-nums; }
+.bv-slider:has(input:active) em { color: var(--bv-accent); }
+/* cards that open grow from where they belong */
+.bv-pop { transform: translateY(-6px) scale(.97); transform-origin: 85% 0; transition: opacity .18s, transform .32s cubic-bezier(.2, 1.1, .3, 1); }
+.bv-ai-pop { transform-origin: 60% 0; }
+.bv-toast { transition: opacity .2s, transform .4s var(--bv-spring); }
+.bv-res { transition: background-color .12s; }
+/* a ring spreads from the note you click */
+.bv-ring { position: absolute; z-index: 1; width: 90px; height: 90px; margin: -45px 0 0 -45px; border-radius: 50%; pointer-events: none;
+  border: 1.5px solid var(--c); animation: bv-ring .6s cubic-bezier(.15, .7, .3, 1) forwards; }
+@keyframes bv-ring { from { transform: scale(.12); opacity: 1; } to { transform: none; opacity: 0; } }
+/* keyboard focus is always visible */
+.bv-root :is(button:not(.bv-wl-go), select, input[type=range], [tabindex="0"]):focus-visible { outline: 2px solid color-mix(in srgb, var(--bv-accent) 80%, transparent); outline-offset: 2px; }
+.bv-root:focus-visible { outline: none; }
+@media (prefers-reduced-motion: reduce) {
+  .bv-root *, .bv-root *::before, .bv-root *::after { transition-duration: 0s !important; animation-duration: .01s !important; animation-iteration-count: 1 !important; }
+}

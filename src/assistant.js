@@ -1,6 +1,11 @@
 // The assistant: finds the notes that fit a question, sends them to Claude
 // with the user's own API key, and streams the answer back.
-import Anthropic from '@anthropic-ai/sdk';
+// The SDK is only started up when a question is asked, so it doesn't slow Obsidian's launch.
+let Anthropic = null;
+const connect = async (apiKey) => {
+  Anthropic ??= (await import('@anthropic-ai/sdk')).default;
+  return new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
+};
 
 export const MODELS = [
   ['claude-haiku-5-5', 'Claude Haiku 5.5', 'Fastest, about $0.002 a question'],
@@ -116,7 +121,7 @@ export class Assistant {
     const user = { role: 'user', content: `${ctx.join('\n\n')}\n\n${lead}Question: ${question}` };
     const messages = [...this.turns.slice(-KEEP_TURNS * 2), user];
 
-    const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
+    const client = await connect(apiKey);
     const stream = client.messages.stream({
       model,
       max_tokens: 4000,
@@ -141,7 +146,7 @@ export class Assistant {
 
   // One short answer, no streaming: the welcome screen's line about the week.
   static async oneLine(apiKey, model, prompt) {
-    const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
+    const client = await connect(apiKey);
     const msg = await client.messages.create({ model, max_tokens: 600, output_config: { effort: 'low' }, messages: [{ role: 'user', content: prompt }] });
     if (msg.stop_reason === 'refusal') return '';
     return msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim().replace(/^["“]|["”]$/g, '');
@@ -149,11 +154,12 @@ export class Assistant {
 
   // Tiny request to check a key works.
   static async test(apiKey, model) {
-    const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
+    const client = await connect(apiKey);
     await client.messages.create({ model, max_tokens: 16, output_config: { effort: 'low' }, messages: [{ role: 'user', content: 'Reply with: ok' }] });
   }
 
   static explain(err) {
+    if (!Anthropic) return err?.message || String(err);
     if (err instanceof Anthropic.AuthenticationError) return 'That API key did not work. Check it in settings (the gear next to the title).';
     if (err instanceof Anthropic.PermissionDeniedError) return 'This API key is not allowed to use that model.';
     if (err instanceof Anthropic.NotFoundError) return 'That model is not available on this API key. Pick another one in settings.';
