@@ -253,7 +253,7 @@ export class Welcome {
     const st = brainStats(d);
     const card = (label, ...kids) => h('div', { class: 'bv-wl-card' }, h('div', { class: 'bv-wl-label' }, label), ...kids);
 
-    // This week: one line from Claude, or a plain count without a key.
+    // This week: one line from the AI, or a plain count without one.
     this.line = h('div', { class: 'bv-wl-line' });
     C.append(card('This week', this.line));
     this.fillLine(d, st);
@@ -289,10 +289,10 @@ export class Welcome {
         ? `You touched ${st.weekIds.length} note${st.weekIds.length === 1 ? '' : 's'} this week${st.topArea ? `, mostly in ${st.topArea}` : ''}.`
         : 'A quiet week: nothing edited in the last 7 days.';
     };
-    const key = this.ui.getKey();
-    if (!key || !st.weekIds.length) {
+    const ai = this.ui.ai();
+    if (!ai || !st.weekIds.length) {
       plain();
-      if (!key && st.weekIds.length) el.append(h('div', { class: 'bv-wl-muted bv-wl-tip' }, 'Add an API key in ⚙ for an AI recap.'));
+      if (!ai && st.weekIds.length) el.append(h('div', { class: 'bv-wl-muted bv-wl-tip' }, 'Connect an AI in ⚙ for a written recap.'));
       return;
     }
     // One call a day at most: the line is kept on this device until tomorrow.
@@ -308,7 +308,7 @@ export class Welcome {
         const n = d.notes[i];
         parts.push(`<note title="${n.name.replace(/"/g, "'")}" area="${n.area}">\n${(await this.ui.assistant.body(n)).slice(0, 700)}\n</note>`);
       }
-      const text = await Assistant.oneLine(key, this.ui.s.aiModel,
+      const text = await Assistant.oneLine(ai,
         `${parts.join('\n\n')}\n\nThese are the notes I edited in the last 7 days. In one sentence of at most 22 words, tell me what I mostly worked on this week. Talk to me as "you". No preamble, no quotes, no markdown.`);
       if (!text) throw new Error('empty');
       if (el.isConnected) el.textContent = text;

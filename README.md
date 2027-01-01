@@ -14,7 +14,7 @@
 
 - **12 forms.** Brain, Clusters, Timeline, Blocks, Orbs, Year, Radial, Galaxy, Sphere, Donut, DNA and Text. Press `1`–`9` and `0` for the first ten, and the particles fly between them.
 - **Hover to read.** Hover a point to see the start of the note, its tags and when you last edited it. Click to open it in the side reader, or set clicks to open the note itself.
-- **Ask your brain.** Ask a question in plain words and Claude answers from your notes, citing them. Cited notes light up in the brain; click one to fly to it. Uses your own Anthropic API key (gear next to the title), stored on your device only, never in the vault. Each question sends only the few notes that match it.
+- **Ask your brain.** Ask a question in plain words and an AI answers from your notes, citing them. Cited notes light up in the brain; click one to fly to it. Pick your AI provider (Claude, ChatGPT, Gemini, Grok, DeepSeek, Mistral, Groq, OpenRouter, or your own server such as Ollama), paste your key, then choose any chat model it offers (gear next to the title). Keys are stored on your device only, never in the vault. Each question sends only the few notes that match it.
 - **Recap week.** Click *Recap week* next to Recently active: everything you edited in the last 7 days lights up, and the assistant sums up the week in 3 bullets plus what looks unfinished.
 - **Ask by voice.** Click the mic or hold `M`, speak, let go. Whisper turns it into text on your device (one-time 41 MB download, no audio leaves your computer), then it's asked like a typed question.
 - **Jump to a note.** Typing in the same box lists matching notes; press `↓` then `Enter` to fly to one. Start with `#` to match a tag.
@@ -27,7 +27,7 @@
 - **6 themes.** Cosmos, Forest, Ember, Ice, Synthwave and Mono.
 - **Tuned to your device.** It times your graphics chip and aims for the sharpest picture that still leaves room for 60 fps, then remembers it for that device. When it has to save work it lowers pixel density first and keeps the glow and the fine lines. Prefer to choose? View → Quality. When you're working elsewhere in Obsidian it slows to 30 fps to keep your laptop cool.
 - **Nice to touch.** Buttons spring, toggles stretch, theme colors sweep up the body, and a ring spreads from the note you click. Sliders stick lightly at 100%; double-click one to reset it. Optional click sounds are in the View panel. All of it respects your system's reduced-motion setting.
-- **Welcome screen.** Opens with a greeting, a one-line recap of your week (written by Claude if you added a key), a note worth revisiting, your edit streak and your brain's size. Press Enter to fly in.
+- **Welcome screen.** Opens with a greeting, a one-line recap of your week (written by your AI if you connected one), a note worth revisiting, your edit streak and your brain's size. Press Enter to fly in.
 - **Optional lock.** A PIN or password, plus Touch ID on Macs that have it. Only a salted hash is kept, on that device. It hides Neuralux, not your notes: they stay plain files.
 - **Works on your phone.** On Obsidian mobile the panels turn into bottom sheets, the ask box goes full width, and notes open as a full-height card. Tap a glowing dot to open it.
 

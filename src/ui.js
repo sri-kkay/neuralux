@@ -4,7 +4,8 @@ import { BrainEngine } from './engine.js';
 import { FORMS, fmtMonth } from './layouts.js';
 import { THEMES } from './themes.js';
 import { textMask } from './custom.js';
-import { Assistant, MODELS, renderAnswer } from './assistant.js';
+import { Assistant, renderAnswer } from './assistant.js';
+import { PROVIDERS, provider, listModels, explain, CLAUDE_DEFAULT, LOCAL_URL } from './providers.js';
 import { h } from './dom.js';
 import { Welcome, lockGet, lockSet, makeLock, touchId, digitsOnly } from './welcome.js';
 import { Recorder, transcribe } from './voice.js';
@@ -20,7 +21,7 @@ export const DEFAULTS = {
   quality: 'auto', sounds: false,
   shapeText: '',
   name: '', welcome: true,
-  aiModel: 'claude-haiku-5-5',
+  aiProvider: 'anthropic', aiModels: {}, // aiModels: provider id -> { id, name }
   filters: { tags: [], folders: [], created: 'all', edited: 'any', links: 'all' },
 };
 const NO_FILTERS = DEFAULTS.filters;
@@ -87,6 +88,13 @@ export class BrainUI {
     delete this.s.shapeImage;
     if (!THEMES[this.s.theme]) this.s.theme = 'cosmos'; // Aurora and Classic were retired in 1.2
     this.s.filters = Object.assign({}, NO_FILTERS, this.s.filters || {});
+    // Up to 1.4 only Claude could answer, and its model was a plain id.
+    if (this.s.aiModel) {
+      const id = this.s.aiModel;
+      if (!this.s.aiModels.anthropic) this.s.aiModels = { ...this.s.aiModels, anthropic: id === CLAUDE_DEFAULT.id ? CLAUDE_DEFAULT : { id, name: id.replace(/^claude-(\w)(\w*)-(\d+)-(\d+)$/, (m, a, b, x, y) => `Claude ${a.toUpperCase()}${b} ${x}.${y}`) } };
+      delete this.s.aiModel;
+    }
+    this.modelLists = new Map(); // provider id -> models, loaded once
     this.excerpts = new Map();
     this.host = host;
     this.assistant = new Assistant(host);
@@ -180,7 +188,7 @@ export class BrainUI {
     const s = this.s;
     this.title = h('div', { class: 'bv-title' }, 'Neuralux');
     this.subtitle = h('div', { class: 'bv-sub' }, '');
-    // Assistant box (replaces search): type to jump to a note, Enter asks Claude.
+    // Assistant box (replaces search): type to jump to a note, Enter asks the AI.
     this.ask = h('input', { class: 'bv-ask-in', placeholder: 'Ask your brain anything…', spellcheck: 'false' });
     this.search = this.ask;
     this.ask.addEventListener('input', () => this.onSearch());
@@ -657,71 +665,152 @@ export class BrainUI {
   }
 
   // ---- assistant ----------------------------------------------------------
-  // The key lives on this device only (Obsidian local storage), never in the
-  // vault, so it can't end up in a synced or committed settings file.
-  getKey() {
+  // Keys live on this device only (Obsidian local storage), never in the vault,
+  // so they can't end up in a synced or committed settings file. Each provider has
+  // its own slot, so a key is only ever sent to the company it belongs to.
+  secret(name, v) {
     try {
-      return (this.host.getSecret ? this.host.getSecret('neuralux-api-key') : localStorage.getItem('neuralux-api-key')) || '';
-    } catch { return ''; }
-  }
-  setKey(k) {
-    try {
-      if (this.host.setSecret) this.host.setSecret('neuralux-api-key', k || null);
-      else if (k) localStorage.setItem('neuralux-api-key', k);
-      else localStorage.removeItem('neuralux-api-key');
+      if (v === undefined) return (this.host.getSecret ? this.host.getSecret(name) : localStorage.getItem(name)) || '';
+      if (this.host.setSecret) this.host.setSecret(name, v || null);
+      else if (v) localStorage.setItem(name, v);
+      else localStorage.removeItem(name);
     } catch { /* storage blocked */ }
+    return '';
+  }
+  keySlot(p) { return p === 'anthropic' ? 'neuralux-api-key' : `neuralux-api-key-${p}`; }
+  // The server address stays next to the key, so synced settings can't point a key elsewhere.
+  aiUrl(p) { return p === 'custom' ? this.secret('neuralux-api-url') : provider(p).url; }
+  connected(p = this.s.aiProvider) { return !!(p === 'custom' ? this.aiUrl(p) : this.secret(this.keySlot(p))); }
+  pickedModel(p = this.s.aiProvider) { return this.s.aiModels[p] || (p === 'anthropic' ? CLAUDE_DEFAULT : null); }
+  // Everything needed to ask a question, or null while a key or model is missing.
+  ai() {
+    const p = provider(this.s.aiProvider).id, m = this.pickedModel(p);
+    return this.connected(p) && m ? { provider: p, key: this.secret(this.keySlot(p)), url: this.aiUrl(p), model: m.id } : null;
   }
   modelName() {
-    return (MODELS.find((m) => m[0] === this.s.aiModel) || MODELS[0])[1];
+    return this.pickedModel()?.name || '';
   }
 
+  // Provider, then key, then model: each step shows once the one before is done.
   renderAiPop() {
     const P = this.aiPop;
+    const top = P.scrollTop;
     P.innerHTML = '';
-    const has = !!this.getKey();
-    const key = h('input', { class: 'bv-key', type: 'password', placeholder: has ? '••••••••••••  (saved)' : 'sk-ant-…', spellcheck: 'false', autocomplete: 'off' });
-    const status = h('div', { class: 'bv-pop-sub' + (has ? ' ok' : '') }, has ? 'Key saved on this device.' : 'No key yet.');
-    const save = async () => {
-      const v = key.value.trim();
-      if (!v) return;
-      status.className = 'bv-pop-sub';
-      status.textContent = 'Checking key…';
-      try {
-        await Assistant.test(v, this.s.aiModel);
-        this.setKey(v);
-        key.value = '';
-        key.placeholder = '••••••••••••  (saved)';
-        status.className = 'bv-pop-sub ok';
-        status.textContent = 'Key works. Saved on this device.';
-        this.updateAskState();
-      } catch (err) {
-        status.className = 'bv-pop-sub bad';
-        status.textContent = Assistant.explain(err).replace(/ Check it in settings.*$/, ' Check it and paste it again.');
-      }
-    };
-    key.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') save(); if (e.key === 'Escape') this.togglePop(null); });
-    const models = h('div', { class: 'bv-models' });
-    MODELS.forEach(([id, name, note]) => models.append(h('button', {
-      class: 'bv-model' + (this.s.aiModel === id ? ' on' : ''),
-      onclick: () => { this.s.aiModel = id; this.save(); this.renderAiPop(); this.modelLabel.textContent = this.modelName(); },
-    }, h('b', {}, name), h('span', {}, note))));
     const lockNow = h('button', { class: 'bv-x bv-lock-now' + (lockGet(this.host) ? '' : ' off'), html: I.lock, onclick: () => this.lockNow() });
     lockNow.title = lockGet(this.host) ? 'Lock now' : 'Set a PIN or password below to lock';
     P.append(h('div', { class: 'bv-rhead' }, h('span', {}, 'Settings'), lockNow, h('button', { class: 'bv-x', html: I.x, onclick: () => this.togglePop(null) })));
     this.renderGeneral(P);
-    P.append(
+    this.aiBox = h('div');
+    P.append(this.aiBox);
+    this.renderAi();
+    P.scrollTop = top;
+  }
+  renderAi(focus = true) {
+    const B = this.aiBox, p = provider(this.s.aiProvider), has = this.connected(p.id), local = p.id === 'custom';
+    B.innerHTML = '';
+    const input = (attrs) => {
+      const el = h('input', { class: 'bv-key', spellcheck: 'false', autocomplete: 'off', ...attrs });
+      el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') save(); if (e.key === 'Escape') this.togglePop(null); });
+      return el;
+    };
+    const key = input({ type: 'password', placeholder: has && this.secret(this.keySlot(p.id)) ? '••••••••••••  (saved)' : p.hint, 'aria-label': `${p.by} API key` });
+    const url = local ? input({ value: this.aiUrl('custom') || LOCAL_URL, 'aria-label': 'Server address' }) : null;
+    const status = h('div', { class: 'bv-pop-sub' + (has ? ' ok' : ''), role: 'status' }, has ? 'Connected. Saved on this device.' : local ? 'Not connected yet.' : 'No key yet.');
+    const say = (cls, t) => { status.className = 'bv-pop-sub ' + cls; status.textContent = t; };
+    const save = async () => {
+      const k = key.value.trim();
+      let base = p.url;
+      if (local) {
+        base = url.value.trim().replace(/\/+(chat\/completions)?\/*$/, '');
+        if (!/^https?:\/\/[^\s/]+/.test(base)) return say('bad', 'Start the address with http:// or https://');
+      } else if (!k) return;
+      say('', 'Checking…');
+      go.disabled = true;
+      try {
+        // A new address never gets the old one's key.
+        const use = k || (local && base === this.aiUrl('custom') ? this.secret(this.keySlot('custom')) : '');
+        const list = await listModels({ provider: p.id, key: use, url: base });
+        this.secret(this.keySlot(p.id), use);
+        if (local) this.secret('neuralux-api-url', base);
+        this.modelLists.set(p.id, list);
+        this.updateAskState();
+        if (this.s.aiProvider === p.id && B.isConnected) this.renderAi(false);
+      } catch (err) {
+        go.disabled = false;
+        say('bad', explain(err, p.id).replace(/ Check it in settings.*$/, ' Check it and paste it again.'));
+      }
+    };
+    const go = h('button', { class: 'bv-btn bv-accent-btn', onclick: save }, local ? 'Connect' : 'Save');
+    const forget = () => {
+      this.secret(this.keySlot(p.id), '');
+      if (local) this.secret('neuralux-api-url', '');
+      this.modelLists.delete(p.id);
+      this.updateAskState();
+      this.renderAi();
+    };
+    B.append(
       h('div', { class: 'bv-h bv-h-sec' }, 'Assistant'),
-      h('div', { class: 'bv-h' }, 'Anthropic API key'),
-      h('div', { class: 'bv-keyrow' }, key, h('button', { class: 'bv-btn bv-accent-btn', onclick: save }, 'Save')),
+      h('div', { class: 'bv-h' }, 'AI provider'),
+      h('div', { class: 'bv-seg bv-provs' }, ...PROVIDERS.map((q) => h('button', {
+        class: q.id === p.id ? 'on' : '', 'aria-pressed': String(q.id === p.id), title: q.id === 'custom' ? 'Ollama, LM Studio or any OpenAI-compatible server' : q.by,
+        onclick: () => { this.s.aiProvider = q.id; this.save(); this.updateAskState(); this.renderAi(); },
+      }, q.name))),
+      h('div', { class: 'bv-h' }, local ? 'Server address' : `${p.by} API key`),
+      url || '',
+      h('div', { class: 'bv-keyrow' }, key, go),
       status,
-      has ? h('button', { class: 'bv-link bv-forget', onclick: () => { this.setKey(''); this.updateAskState(); this.renderAiPop(); } }, 'Remove key') : '',
-      h('div', { class: 'bv-h' }, 'Model'),
-      models,
-      h('div', { class: 'bv-ai-note' },
-        'Get a key at ', h('a', { href: 'https://console.anthropic.com/settings/keys', target: '_blank' }, 'console.anthropic.com'),
-        '. Each question sends the few notes that match it to Anthropic, billed to your key. The key is stored on this device only, not in your vault.'),
+      has ? h('button', { class: 'bv-link bv-forget', onclick: forget }, local ? 'Disconnect' : 'Remove key') : '',
     );
-    if (!this.welcome) setTimeout(() => key.focus(), 60);
+    if (has) this.renderModels(B, p);
+    B.append(h('div', { class: 'bv-ai-note' }, ...(local
+      ? ['Works with Ollama, LM Studio and any OpenAI-compatible server. Each question sends the few notes that match it to this address.']
+      : ['Get a key at ', h('a', { href: p.keys, target: '_blank' }, new URL(p.keys).host),
+        `. Each question sends the few notes that match it to ${p.by}, billed to your key. The key is stored on this device only, not in your vault.`])));
+    if (focus && !has && !this.welcome) setTimeout(() => key.isConnected && key.focus(), 60);
+  }
+
+  // The provider's own list, with a search box when it's long.
+  async renderModels(B, p) {
+    const box = h('div', { class: 'bv-models bv-models-live' });
+    const find = h('input', { class: 'bv-key bv-model-find', placeholder: 'Search models…', spellcheck: 'false', 'aria-label': 'Search models' });
+    find.hidden = true;
+    B.append(h('div', { class: 'bv-h' }, this.pickedModel(p.id) ? 'Model' : 'Pick a model'), find, box);
+    let list = this.modelLists.get(p.id);
+    const paint = () => {
+      const cur = this.pickedModel(p.id), q = find.value.trim().toLowerCase().split(/\s+/);
+      const hits = list.filter((m) => q.every((w) => `${m.name} ${m.id}`.toLowerCase().includes(w)));
+      hits.sort((a, b) => (b.id === cur?.id) - (a.id === cur?.id)); // the picked one stays on top
+      box.innerHTML = '';
+      hits.slice(0, 60).forEach((m) => box.append(h('button', {
+        class: 'bv-model' + (cur?.id === m.id ? ' on' : ''), title: m.id, 'aria-pressed': String(cur?.id === m.id),
+        onclick: () => {
+          this.s.aiModels = { ...this.s.aiModels, [p.id]: { id: m.id, name: m.name } };
+          this.save();
+          this.updateAskState();
+          this.modelLabel.textContent = this.modelName();
+          box.querySelectorAll('.bv-model').forEach((el) => { const on = el.title === m.id; el.classList.toggle('on', on); el.setAttribute('aria-pressed', String(on)); });
+        },
+      }, h('b', {}, m.name), m.note ? h('span', {}, m.note) : '')));
+      if (!hits.length) box.append(h('div', { class: 'bv-pop-sub' }, list.length ? 'No model by that name.' : 'This account has no chat models.'));
+      else if (hits.length > 60) box.append(h('div', { class: 'bv-pop-sub' }, `${hits.length - 60} more: search to find them.`));
+    };
+    find.addEventListener('input', paint);
+    find.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') this.togglePop(null); });
+    if (!list) {
+      box.append(h('div', { class: 'bv-pop-sub' }, 'Loading models…'));
+      try {
+        list = await listModels({ provider: p.id, key: this.secret(this.keySlot(p.id)), url: this.aiUrl(p.id) });
+        this.modelLists.set(p.id, list);
+      } catch (err) {
+        box.innerHTML = '';
+        const cur = this.pickedModel(p.id);
+        if (cur) box.append(h('button', { class: 'bv-model on' }, h('b', {}, cur.name)));
+        box.append(h('div', { class: 'bv-pop-sub bad' }, explain(err, p.id).replace(/ Check it in settings.*$/, ' Paste it again above.')));
+        return;
+      }
+    }
+    find.hidden = list.length < 9;
+    paint();
   }
 
   // Lock button in the settings header: brings the lock screen back up right away.
@@ -787,8 +876,8 @@ export class BrainUI {
   }
 
   updateAskState() {
-    const has = !!this.getKey();
-    this.ask.placeholder = !has ? 'Ask your brain… (add key in ⚙)' : this.phone() ? 'Ask anything, or tap the mic…' : 'Ask anything, or hold M to talk…';
+    const has = !!this.ai();
+    this.ask.placeholder = !has ? `Ask your brain… (${this.connected() ? 'pick a model' : 'add key'} in ⚙)` : this.phone() ? 'Ask anything, or tap the mic…' : 'Ask anything, or hold M to talk…';
     this.gearBtn.classList.toggle('need', !has);
   }
 
@@ -880,8 +969,8 @@ export class BrainUI {
   async send(opt = {}) {
     const q = opt.question || this.ask.value.trim();
     if (!q || this.busy || !this.d) return;
-    const apiKey = this.getKey();
-    if (!apiKey) {
+    const ai = this.ai();
+    if (!ai) {
       this.togglePop(this.pop === 'ai' ? 'ai' : 'ai');
       return;
     }
@@ -911,8 +1000,7 @@ export class BrainUI {
         open: opt.notes ? -1 : this.reading,
         notes: opt.notes,
         chars: opt.chars,
-        model: this.s.aiModel,
-        apiKey,
+        ai,
         on: {
           picked: (ids) => {
             if (opt.keepLit) return;
@@ -925,9 +1013,11 @@ export class BrainUI {
         },
       });
       latest = res.text;
+      cancelAnimationFrame(raf); // a late redraw would wipe the lines added below
       paint();
-      if (res.stop === 'refusal') body.append(h('p', { class: 'bv-ai-err' }, 'Claude declined to answer this one.'));
+      if (res.stop === 'refusal') body.append(h('p', { class: 'bv-ai-err' }, `${provider(ai.provider).name === 'Other' ? 'The AI' : provider(ai.provider).name} declined to answer this one.`));
       else if (res.stop === 'max_tokens') body.append(h('p', { class: 'bv-ai-err' }, 'Answer cut off (too long).'));
+      else if (!res.text.trim()) body.append(h('p', { class: 'bv-ai-err' }, 'The answer came back empty. Try again or pick another model.'));
       // Cited notes win; if none were cited, keep the notes it read lit.
       const cited = [...new Set([...body.querySelectorAll('.bv-ai-link')].map((a) => +a.dataset.i))];
       const lit = cited.length ? cited : res.picked;
@@ -947,7 +1037,7 @@ export class BrainUI {
         paint();
       } else {
         body.innerHTML = '';
-        body.append(h('p', { class: 'bv-ai-err' }, Assistant.explain(err)));
+        body.append(h('p', { class: 'bv-ai-err' }, explain(err, ai.provider)));
       }
     } finally {
       cancelAnimationFrame(raf);
@@ -1016,7 +1106,7 @@ export class BrainUI {
       if (!text) return this.voiceNote("Didn't catch that. Try again a little closer to the mic.");
       this.ask.value = text;
       this.onSearch();
-      if (this.getKey()) this.send();
+      if (this.ai()) this.send();
       else this.ask.focus();
     } catch (err) {
       this.updateAskState();

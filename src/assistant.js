@@ -1,17 +1,7 @@
-// The assistant: finds the notes that fit a question, sends them to Claude
-// with the user's own API key, and streams the answer back.
-// The SDK is only started up when a question is asked, so it doesn't slow Obsidian's launch.
-let Anthropic = null;
-const connect = async (apiKey) => {
-  Anthropic ??= (await import('@anthropic-ai/sdk')).default;
-  return new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
-};
+// The assistant: finds the notes that fit a question, sends them to the AI the
+// user picked, with their own key, and streams the answer back.
+import { chat } from './providers.js';
 
-export const MODELS = [
-  ['claude-haiku-5-5', 'Claude Haiku 5.5', 'Fastest, about $0.002 a question'],
-  ['claude-sonnet-5-5', 'Claude Sonnet 5.5', 'Smarter, about 20× the cost'],
-  ['claude-opus-5-5', 'Claude Opus 5.5', 'Smartest, about 40× the cost'],
-];
 const NOTE_CHARS = 5000; // per note sent as context
 const CONTEXT_NOTES = 8;
 const INDEX_MAX = 1500; // note titles listed in the system prompt
@@ -24,7 +14,7 @@ export class Assistant {
   constructor(host) {
     this.host = host;
     this.bodies = new Map(); // path -> note text, read once
-    this.turns = []; // MessageParam[] sent so far
+    this.turns = []; // {role, content}[] sent so far
     this.stream = null;
   }
   forget(path) {
@@ -105,9 +95,9 @@ export class Assistant {
     ].join('\n\n');
   }
 
-  // Streams an answer. on.text(full) as it grows; resolves with {text, picked, stop}.
+  // Streams an answer from ai ({provider, key, url, model}). on.text(full) as it grows; resolves with {text, picked, stop}.
   // notes: use these notes instead of searching (e.g. the week's recap).
-  async ask(d, question, { open = -1, model, apiKey, on, notes = null, chars = NOTE_CHARS }) {
+  async ask(d, question, { open = -1, ai, on, notes = null, chars = NOTE_CHARS }) {
     const picked = notes || (await this.pick(d, question, open));
     on.picked?.(picked);
     const ctx = [];
@@ -121,52 +111,17 @@ export class Assistant {
     const user = { role: 'user', content: `${ctx.join('\n\n')}\n\n${lead}Question: ${question}` };
     const messages = [...this.turns.slice(-KEEP_TURNS * 2), user];
 
-    const client = await connect(apiKey);
-    const stream = client.messages.stream({
-      model,
-      max_tokens: 4000,
-      output_config: { effort: 'low' },
-      cache_control: { type: 'ephemeral' },
-      system: this.system(d),
-      messages,
-    });
-    this.stream = stream;
-    let text = '';
-    for await (const ev of stream) {
-      if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') {
-        text += ev.delta.text;
-        on.text?.(text);
-      }
-    }
-    const msg = await stream.finalMessage();
-    this.stream = null;
-    if (msg.stop_reason !== 'refusal') this.turns.push(user, { role: 'assistant', content: text || '(no answer)' });
-    return { text, picked, stop: msg.stop_reason };
+    const stream = (this.stream = new AbortController());
+    const { text, stop } = await chat(ai, { system: this.system(d), messages, onText: on.text, signal: stream.signal });
+    if (this.stream === stream) this.stream = null;
+    if (stop !== 'refusal') this.turns.push(user, { role: 'assistant', content: text || '(no answer)' });
+    return { text, picked, stop };
   }
 
-  // One short answer, no streaming: the welcome screen's line about the week.
-  static async oneLine(apiKey, model, prompt) {
-    const client = await connect(apiKey);
-    const msg = await client.messages.create({ model, max_tokens: 600, output_config: { effort: 'low' }, messages: [{ role: 'user', content: prompt }] });
-    if (msg.stop_reason === 'refusal') return '';
-    return msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim().replace(/^["“]|["”]$/g, '');
-  }
-
-  // Tiny request to check a key works.
-  static async test(apiKey, model) {
-    const client = await connect(apiKey);
-    await client.messages.create({ model, max_tokens: 16, output_config: { effort: 'low' }, messages: [{ role: 'user', content: 'Reply with: ok' }] });
-  }
-
-  static explain(err) {
-    if (!Anthropic) return err?.message || String(err);
-    if (err instanceof Anthropic.AuthenticationError) return 'That API key did not work. Check it in settings (the gear next to the title).';
-    if (err instanceof Anthropic.PermissionDeniedError) return 'This API key is not allowed to use that model.';
-    if (err instanceof Anthropic.NotFoundError) return 'That model is not available on this API key. Pick another one in settings.';
-    if (err instanceof Anthropic.RateLimitError) return 'Too many requests right now. Wait a moment and try again.';
-    if (err instanceof Anthropic.APIConnectionError) return 'Could not reach Anthropic. Check your internet connection.';
-    if (err instanceof Anthropic.APIError) return `Anthropic returned an error (${err.status}): ${err.message}`;
-    return err?.message || String(err);
+  // One short answer: the welcome screen's line about the week.
+  static async oneLine(ai, prompt) {
+    const { text, stop } = await chat(ai, { messages: [{ role: 'user', content: prompt }] });
+    return stop === 'refusal' ? '' : text.trim().replace(/^["“]|["”]$/g, '');
   }
 }
 

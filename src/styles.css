@@ -396,6 +396,17 @@ body.bv-focus.is-hidden-frameless:not(.is-fullscreen) .bv-root { --bv-top: calc(
 .bv-model:hover { border-color: rgba(255,255,255,.18); }
 .bv-model.on { border-color: color-mix(in srgb, var(--bv-accent) 60%, transparent); background: color-mix(in srgb, var(--bv-accent) 12%, transparent); }
 .bv-model.on b { color: #fff; }
+/* Long lists scroll inside their own box; names may be long ids. */
+.bv-provs { display: grid; grid-template-columns: repeat(3, 1fr); }
+.bv-provs button { text-align: center; }
+.bv-key + .bv-keyrow { margin-top: 6px; }
+.bv-root .bv-model-find { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
+.bv-model-find[hidden] { display: none; }
+.bv-models-live { max-height: 232px; overflow-y: auto; overscroll-behavior: contain; }
+.bv-models-live .bv-model { flex: none; flex-direction: column; align-items: stretch; gap: 2px; }
+.bv-models-live .bv-model b { overflow: hidden; text-overflow: ellipsis; }
+.bv-models-live .bv-model span { text-align: left; }
+.bv-ai-pop > .bv-key, .bv-ai-pop > div > .bv-key { width: 100%; box-sizing: border-box; }
 .bv-ai-note { margin-top: 12px; padding-top: 9px; border-top: 1px solid var(--bv-line); color: var(--bv-muted); font-size: 11px; line-height: 1.45; }
 .bv-ai-note a { color: var(--bv-accent); }
 .bv-mic { all: unset; cursor: pointer; width: 28px; height: 28px; flex: none; border-radius: 9px; display: grid; place-items: center; color: #8a95a1; position: relative; transition: color .2s, background .2s; }
